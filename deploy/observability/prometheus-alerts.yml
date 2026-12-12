@@ -1,0 +1,22 @@
+groups:
+  - name: semantic-trust-plane-slo
+    rules:
+      - alert: SemanticTrustPlaneDriftDetected
+        expr: increase(semantic_trust_drift_blocks_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          plane: semantic-trust-plane
+        annotations:
+          summary: "P1 Cryptographic Drift Blocked on {{ $labels.concept_id }}"
+          description: "An Apache Ossie YAML no longer matches its OKF SHA-256 attestation. Execution was fail-closed blocked. Run `trustplane diff` and `trustplane attest` after locked-exam CI."
+
+      - alert: SemanticTrustPlaneDenialSpike
+        expr: increase(semantic_trust_denials_total[5m]) >= 10
+        for: 1m
+        labels:
+          severity: warning
+          plane: semantic-trust-plane
+        annotations:
+          summary: "Elevated RBAC/RLS/PII/Epistemic Denials on {{ $labels.concept_id }}"
+          description: "10+ policy denials in 5 minutes — investigate possible prompt injection, RLS bypass probing, or misconfigured caller role."

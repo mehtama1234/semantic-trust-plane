@@ -1,0 +1,32 @@
+{
+  "title": "Semantic Trust Plane — OKF/Ossie Governance & SLOs",
+  "uid": "semantic-trust-plane-slo",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Verified Queries",
+      "targets": [{ "expr": "sum(semantic_trust_queries_total{status=\"VERIFIED\"})" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "SHA-256 Drift Blocks (P1)",
+      "targets": [{ "expr": "sum(semantic_trust_drift_blocks_total)" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "RBAC / RLS / PII / Epistemic Denials",
+      "targets": [{ "expr": "sum(semantic_trust_denials_total)" }]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Average Query Latency (ms)",
+      "targets": [{ "expr": "semantic_trust_query_latency_ms_sum / clamp_min(semantic_trust_query_latency_ms_count, 1)" }]
+    }
+  ]
+}

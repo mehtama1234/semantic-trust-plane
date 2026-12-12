@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from semantic_trust_plane.api import create_app
 from semantic_trust_plane.attest import governed_attest_concept
+from semantic_trust_plane.auth import ApiKeyIdentity, SemanticAuthenticator
 from semantic_trust_plane.backends import DuckDBWarehouseBackend, PostgresRLSWarehouseBackend
 from semantic_trust_plane.dbt_importer import import_dbt_schema
 from semantic_trust_plane.diff import diff_ossie_yaml
@@ -547,4 +548,45 @@ def test_prometheus_metrics_otel_spans_and_sqlite_durable_receipts(tmp_path: Pat
     assert ok is True
     assert len(reloaded.entries) == 2
     reloaded.close()
+
+
+def test_enforced_jwt_auth_prevents_role_spoofing_and_enforces_rate_limit() -> None:
+    custom_auth = SemanticAuthenticator(
+        jwt_secret="unit-test-secret",
+        api_keys={
+            "key-alice": ApiKeyIdentity(
+                api_key="key-alice",
+                principal=Principal(user_id="alice", role="finance_analyst", org_id="org-us"),
+                rate_limit_rpm=2,
+            )
+        },
+    )
+    app = create_app(REPO_ROOT, auth_enforced=True, authenticator=custom_auth)
+    client = TestClient(app)
+
+    # 1. Missing credential -> 401
+    unauth = client.post("/v1/query", json={"concept_id": "concept.net_revenue"})
+    assert unauth.status_code == 401
+
+    # 2. Mint HS256 Bearer JWT for alice (finance_analyst)
+    tok_resp = client.post("/v1/auth/token", json={"api_key": "key-alice"})
+    assert tok_resp.status_code == 200
+    jwt_token = tok_resp.json()["access_token"]
+
+    # 3. Spoofing role='executive' in JSON body MUST be ignored (JWT proves alice is finance_analyst -> gross_margin DENIED)
+    spoof = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.gross_margin", "role": "executive", "allow_cross_org": True},
+        headers={"Authorization": f"Bearer {jwt_token}"},
+    )
+    assert spoof.status_code == 200
+    assert spoof.json()["status"] == "DENIED"
+
+    # 4. Third request within 60s exceeds rpm=2 -> 429 Too Many Requests
+    rate_limited = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.net_revenue"},
+        headers={"Authorization": f"Bearer {jwt_token}"},
+    )
+    assert rate_limited.status_code == 429
 

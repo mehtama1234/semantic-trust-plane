@@ -5,10 +5,11 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from .auth import SemanticAuthenticator
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .graph import build_lineage_graph
@@ -68,20 +69,47 @@ class ReviewPayload(BaseModel):
     meaning: str
 
 
+class TokenIssuePayload(BaseModel):
+    api_key: str
+    ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+
+
 def create_app(
     repo_root: Path | None = None,
     *,
     receipt_db_path: Path | None = None,
     otel_span_file: Path | None = None,
+    auth_enforced: bool | None = None,
+    authenticator: SemanticAuthenticator | None = None,
 ) -> FastAPI:
     root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
     conn = init_warehouse(":memory:")
     db_env = os.getenv("SEMANTIC_RECEIPT_DB")
     otel_env = os.getenv("SEMANTIC_OTEL_SPAN_FILE")
+    enforced = auth_enforced if auth_enforced is not None else (os.getenv("SEMANTIC_AUTH_ENFORCED", "0") == "1")
+    auth = authenticator or SemanticAuthenticator(
+        jwt_secret=os.getenv("SEMANTIC_JWT_SECRET", "semantic-trust-plane-dev-jwt-secret")
+    )
     ledger = ReceiptLedger(sqlite_path=receipt_db_path or (Path(db_env) if db_env else None))
     telemetry = SemanticTelemetry(otel_span_file=otel_span_file or (Path(otel_env) if otel_env else None))
     engine = SemanticTrustEngine(repo_root=root, warehouse_conn=conn, ledger=ledger, telemetry=telemetry)
     proposals = OverrideGovernanceQueue(engine.ledger)
+
+    def _resolve_principal(
+        *,
+        fallback: Principal,
+        x_api_key: str | None,
+        authorization: str | None,
+    ) -> Principal:
+        if not enforced and not x_api_key and not authorization:
+            return fallback
+        try:
+            principal, _ = auth.authenticate(x_api_key=x_api_key, authorization=authorization)
+            return principal
+        except OverflowError as exc:
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
 
     app = FastAPI(
         title="Semantic Trust Plane",
@@ -149,18 +177,42 @@ def create_app(
             "params": params,
         }
 
+    @app.post("/v1/auth/token")
+    def issue_token(payload: TokenIssuePayload) -> dict[str, Any]:
+        try:
+            principal, _ = auth.authenticate(x_api_key=payload.api_key)
+        except PermissionError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        ident = auth._keys.get(payload.api_key.strip())
+        rpm = ident.rate_limit_rpm if ident is not None else 120
+        token = auth.issue_jwt(principal, ttl_seconds=payload.ttl_seconds, rate_limit_rpm=rpm)
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user_id": principal.user_id,
+            "role": principal.role,
+            "org_id": principal.org_id,
+        }
+
     @app.post("/v1/query")
     def run_query(
         payload: QueryPayload,
         traceparent: str = Header(default=""),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        req = QueryRequest(
-            principal=Principal(
+        principal = _resolve_principal(
+            fallback=Principal(
                 user_id=payload.user_id,
                 role=payload.role,
                 org_id=payload.org_id,
                 allow_cross_org=payload.allow_cross_org,
             ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        req = QueryRequest(
+            principal=principal,
             concept_id=payload.concept_id,
             group_by=tuple(payload.group_by),
             filters=payload.filters,
@@ -174,12 +226,18 @@ def create_app(
     def ask_question(
         payload: AskPayload,
         traceparent: str = Header(default=""),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        principal = Principal(
-            user_id=payload.user_id,
-            role=payload.role,
-            org_id=payload.org_id,
-            allow_cross_org=payload.allow_cross_org,
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.user_id,
+                role=payload.role,
+                org_id=payload.org_id,
+                allow_cross_org=payload.allow_cross_org,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
         )
         res = resolve_nl_question(
             payload.question,
