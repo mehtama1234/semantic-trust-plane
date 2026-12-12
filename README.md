@@ -53,6 +53,10 @@ python -m semantic_trust_plane.cli serve
 
 # Run full pytest suite
 pytest -v
+
+# Optional browser smoke test of the studio (skipped when Playwright is absent)
+pip install -e ".[e2e]" && playwright install chromium
+pytest -q tests/test_studio_e2e.py
 ```
 
 ## API & MCP Surface
