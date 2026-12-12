@@ -8,8 +8,10 @@ from pathlib import Path
 
 from .attest import governed_attest_concept
 from .dbt_importer import import_dbt_schema
+from .diff import diff_ossie_files
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
+from .graph import build_lineage_graph
 from .mcp_server import SemanticTrustMCPServer
 from .models import Principal, QueryRequest
 from .nl_router import resolve_nl_question
@@ -61,6 +63,12 @@ def main(argv: list[str] | None = None) -> int:
     dbt_p.add_argument("--schema", type=Path, required=True, help="Path to dbt schema.yml")
     dbt_p.add_argument("--out-root", type=Path, default=_default_repo_root())
     dbt_p.add_argument("--domain", default="analytics")
+
+    sub.add_parser("graph", help="Emit OKF -> SHA-256 -> Ossie -> Table lineage graph (JSON + Mermaid)")
+
+    diff_p = sub.add_parser("diff", help="Compute governance-aware semantic diff between two Apache Ossie YAML files")
+    diff_p.add_argument("baseline", type=Path)
+    diff_p.add_argument("candidate", type=Path)
 
     srv = sub.add_parser("serve", help="Run FastAPI control plane & Signal-Desk UI")
     srv.add_argument("--host", default="127.0.0.1")
@@ -168,6 +176,15 @@ def main(argv: list[str] | None = None) -> int:
         imported = import_dbt_schema(args.schema, args.out_root, domain=args.domain)
         print(json.dumps([asdict(x) for x in imported], indent=2))
         return 0
+
+    if args.command == "graph":
+        print(json.dumps(build_lineage_graph(args.repo_root), indent=2))
+        return 0
+
+    if args.command == "diff":
+        rep = diff_ossie_files(args.baseline, args.candidate)
+        print(json.dumps(asdict(rep), indent=2))
+        return 0 if not rep.breaking_governance_changes else 2
 
     if args.command == "query":
         conn = init_warehouse(":memory:")

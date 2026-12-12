@@ -1,62 +1,63 @@
 # Semantic Trust Plane
 
-**Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane** — uniting **Open Knowledge Format (OKF)** ("The Why"), **Apache Ossie** ("The How"), **Fail-Closed SHA-256 Attestation**, **Per-Request RBAC/RLS**, **Calibrated Abstention**, **Tamper-Evident Receipts**, and a **Meridian-Style Locked-Exam + Red-Team CI Gate**.
+[![CI](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/ci.yml/badge.svg)](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/ci.yml)
+[![Pages](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/pages.yml/badge.svg)](https://mehtama1234.github.io/semantic-trust-plane/)
 
-## North Star Vision
+**[Live Interactive Showcase](https://mehtama1234.github.io/semantic-trust-plane/)** · **[11-Repo / 20-Concept Proof Report](https://mehtama1234.github.io/semantic-trust-plane/workspace-audit.html)** · **[AI Platform Mesh (Hop 6)](https://github.com/mehtama1234/ai-platform-mesh)**
 
-Open semantic standards like OKF and Apache Ossie solve read-only analytics drift by pinning human-curated institutional policies (Markdown) to executable semantic models (YAML) via SHA-256 hashes. **Semantic Trust Plane** extends that foundation into a production enterprise control plane:
-
-1. **Fail-Closed Cryptographic Attestation**: If an Apache Ossie YAML model changes without re-attesting its SHA-256 hash in the OKF Markdown policy, execution is blocked (`DRIFT_BLOCKED`) instead of silently guessing SQL.
-2. **Per-Request Authority & RLS**: Every query re-checks caller role, `org_id` Row-Level Security, and forbidden PII/compliance fields (`customer_email`, `tax_id`, `bank_account`) at runtime.
-3. **Calibrated Abstention**: Stale warehouse snapshots (exceeding OKF `max_staleness_hours`), unattested concepts, or unapproved dimensions trigger explicit `ABSTAINED` decisions with policy citations.
-4. **Tamper-Evident Receipts**: Every `VERIFIED`, `DENIED`, `ABSTAINED`, and `DRIFT_BLOCKED` decision is appended to a SHA-256 hash-chained ledger with offline tamper verification.
-5. **Locked-Exam + 6/6 Red-Team CI Gate**: Any change to OKF policies or Ossie models must pass golden accuracy checks and 6 adversarial probes (drift, RBAC escalation, RLS bypass, PII exfiltration, stale data, unattested concept) before shipping.
+**Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane** — uniting **Open Knowledge Format (OKF)** ("The Why"), **Apache Ossie** ("The How"), **Fail-Closed SHA-256 Attestation**, **Multi-Warehouse SQL Dialects** (BigQuery, Snowflake, Postgres 17 RLS, DuckDB, SQLite), **Governed Natural-Language Routing (`POST /v1/ask`)**, **Merkle-Root Audit Vault**, **HITL E-Signatures + DPO Export**, **MCP Server**, and a **Meridian-Style Locked-Exam + 6/6 Red-Team CI Gate**.
 
 ## Architecture
 
-```text
-Caller (Principal: user_id, role, org_id, traceparent)
-   │
-   ▼
-[1] OKF Knowledge Catalog (okf/*.md) ───────► Policy, RBAC, PII Boundary, Freshness SLA
-   │  (SHA-256 Attestation — Fail-Closed)
-   ▼
-[2] Apache Ossie Compiler (ossie/*.yaml) ───► Deterministic Parameterized SQL + Mandatory RLS
-   │
-   ▼
-[3] Warehouse (Finance + Supply Chain) ─────► Clean Physical Tables + Freshness Check
-   │
-   ▼
-[4] Receipt Ledger + Eval Gate ─────────────► Hash-Chained Audit Receipt + Span Citation
+```mermaid
+flowchart LR
+    U["User / Agent<br/>(Plain English or MCP)"] --> NL["Governed NL Router<br/>(Zero Raw LLM SQL)"]
+    NL --> OKF["Layer 1: OKF Policies<br/>(RBAC · PII · Epistemic · SLA)"]
+    OKF -- "SHA-256 Pinning<br/>(Fail-Closed)" --> OSSIE["Layer 2: Apache Ossie<br/>(Metrics · Joins · RLS)"]
+    OSSIE --> SQL["Multi-Warehouse Compiler<br/>(BigQuery · Snowflake · PG17 RLS · DuckDB · SQLite)"]
+    SQL --> RECEIPT["Merkle-Root Receipt Vault<br/>+ HITL E-Sign Queue → DPO Export"]
+```
+
+## Drop-In Reusable GitHub Action (Zero-Drift CI for Any Repo)
+
+```yaml
+- uses: mehtama1234/semantic-trust-plane@main
+  with:
+    repo-root: "."
+    run-eval: "true"
 ```
 
 ## Quickstart
 
 ```powershell
-# Verify all OKF <-> Apache Ossie SHA-256 attestations
+# Verify all OKF <-> Apache Ossie SHA-256 attestations (Zero Drift)
 python -m semantic_trust_plane.cli verify
 
-# Execute a governed Q3 Net Revenue query ($2.5M Enterprise, $1.7M SMB = $4.2M)
-python -m semantic_trust_plane.cli query --concept concept.net_revenue --group-by customer_segment --filter fiscal_quarter=Q3-2026
+# Ask a plain-English business question (never generates raw LLM SQL)
+python -m semantic_trust_plane.cli ask "What was Q3 Net Revenue by customer segment?"
 
-# Run the locked accuracy exam + 6/6 red-team gauntlet
+# Run Meridian-style locked accuracy exam + 6/6 red-team gauntlet
 python -m semantic_trust_plane.cli eval
 
 # Eval-gated re-attestation (refuses to update OKF SHA-256 if locked exam fails)
 python -m semantic_trust_plane.cli attest --concept concept.net_revenue
 
-# Launch the JSON-RPC 2.0 MCP server over stdio for Gemini/Antigravity/Claude agents
+# Import an existing dbt schema.yml into SHA-256-attested OKF + Ossie packs
+python -m semantic_trust_plane.cli import-dbt --schema path/to/schema.yml
+
+# Emit OKF -> SHA-256 -> Ossie -> Table lineage graph & governance-aware semantic diff
+python -m semantic_trust_plane.cli graph
+python -m semantic_trust_plane.cli diff baseline.yaml candidate.yaml
+
+# Audit every OKF-enabled repo in a multi-repo workspace + generate HTML proof report
+python -m semantic_trust_plane.cli audit-workspace --root .. --html-out docs/workspace-audit.html
+
+# Launch JSON-RPC 2.0 MCP server (stdio) or Interactive Governance Studio (:8090)
 python -m semantic_trust_plane.cli mcp
-
-# Launch FastAPI control plane & Signal-Desk UI (:8090)
 python -m semantic_trust_plane.cli serve
-
-# Run full pytest suite
-pytest -v
 ```
 
-## API & MCP Surface
+## HTTP & MCP Surface
 
-- **HTTP Control Plane (`api.py`)**: `GET /health`, `GET /v1/concepts`, `GET /v1/verify`, `POST /v1/query`, `GET /v1/receipts`, `GET /v1/eval`, `GET/POST /v1/proposals`, `POST /v1/proposals/{id}/review`, and interactive dashboard at `/`.
+- **HTTP Control Plane (`api.py`)**: `GET /health`, `GET /v1/concepts`, `GET /v1/verify`, `GET /v1/graph`, `POST /v1/compile`, `POST /v1/query`, `POST /v1/ask`, `GET /v1/receipts`, `GET /v1/receipts/bundle`, `GET /v1/eval`, `GET/POST /v1/proposals`, `POST /v1/proposals/{id}/review`, `GET /v1/proposals/export-dpo`, and Live Governance Studio at `/`.
 - **MCP Tool Server (`mcp_server.py`)**: `list_okf_concepts`, `verify_attestations`, `query_attested_metric`, `submit_hitl_proposal`, and `get_receipt_chain`.
-- **CI Gate (`.github/workflows/ci.yml`)**: Runs `verify` (zero drift), `eval` (3/3 accuracy + 6/6 red-team gauntlet), and `pytest` on every push and PR.

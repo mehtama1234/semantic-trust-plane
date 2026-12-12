@@ -11,6 +11,7 @@ from semantic_trust_plane.api import create_app
 from semantic_trust_plane.attest import governed_attest_concept
 from semantic_trust_plane.backends import DuckDBWarehouseBackend, PostgresRLSWarehouseBackend
 from semantic_trust_plane.dbt_importer import import_dbt_schema
+from semantic_trust_plane.diff import diff_ossie_yaml
 from semantic_trust_plane.engine import SemanticTrustEngine
 from semantic_trust_plane.eval_gate import run_locked_eval_gate
 from semantic_trust_plane.ledger import ReceiptLedger, verify_audit_bundle
@@ -479,4 +480,31 @@ def test_duckdb_backend_and_dbt_roundtrip_execution(tmp_path: Path) -> None:
     assert decision.status == "VERIFIED"
     # RLS automatically filters to org-us (2 rows, excluding org-eu)
     assert decision.rows[0]["record_count"] == 2
+
+
+def test_semantic_diff_flags_governance_regressions_and_graph_endpoint() -> None:
+    base_yaml = (REPO_ROOT / "ossie" / "finance_revenue.yaml").read_text(encoding="utf-8")
+
+    # 1. Comment-only edit is safe
+    safe = diff_ossie_yaml(base_yaml, base_yaml + "\n# harmless comment\n")
+    assert safe.safe_comment_only is True
+    assert safe.breaking_governance_changes == []
+
+    # 2. Dropping a default filter + removing rls_key is flagged as breaking governance regression
+    weakened = base_yaml.replace("rls_key: true", "rls_key: false").replace(
+        "dim_accounts.is_internal_test = 0", "1 = 1"
+    )
+    bad = diff_ossie_yaml(base_yaml, weakened)
+    assert bad.safe_comment_only is False
+    assert "RLS_KEY_REMOVED:org_id" in bad.breaking_governance_changes
+    assert "DEFAULT_FILTER_WEAKENED_OR_REMOVED:exclude_internal_tests" in bad.breaking_governance_changes
+
+    # 3. Lineage graph endpoint returns all 10 OKF concepts, Ossie models, tables, and Mermaid
+    client = TestClient(create_app(REPO_ROOT))
+    g = client.get("/v1/graph")
+    assert g.status_code == 200
+    body = g.json()
+    assert body["node_count"] >= 20
+    assert "flowchart LR" in body["mermaid"]
+    assert "concept.net_revenue" in {n["id"] for n in body["nodes"]}
 

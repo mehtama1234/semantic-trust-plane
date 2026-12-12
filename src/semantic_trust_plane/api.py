@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
+from .graph import build_lineage_graph
 from .models import Principal, QueryRequest
 from .nl_router import resolve_nl_question
 from .ossie_compiler import compile_ossie_sql, verify_attestation
@@ -99,6 +100,10 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
             "all_verified": all(c.verified for c in checks),
             "checks": [asdict(c) for c in checks],
         }
+
+    @app.get("/v1/graph")
+    def lineage_graph() -> dict[str, Any]:
+        return build_lineage_graph(root)
 
     @app.post("/v1/compile")
     def compile_sql_preview(payload: CompilePayload) -> dict[str, Any]:
