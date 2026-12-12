@@ -53,6 +53,21 @@ def check_authority_and_boundaries(
     rls_mode = "CROSS_ORG_EXEC" if (principal.role == "executive" and principal.allow_cross_org) else f"SCOPED({principal.org_id})"
     checks.append(f"rls:{rls_mode}")
 
+    # 4. Epistemic boundary guard (SPEC-01 / SPEC-04: never promote simulated/synthetic as measured)
+    if request.requested_epistemic_label:
+        req_lbl = request.requested_epistemic_label.strip().lower()
+        if req_lbl == "measured" and concept.epistemic_class.lower() != "measured":
+            checks.append(
+                f"epistemic_guard:DENY(requested=measured, actual={concept.epistemic_class})"
+            )
+            return (
+                False,
+                checks,
+                f"Epistemic boundary violation: concept '{concept.concept_id}' has epistemic_class="
+                f"'{concept.epistemic_class}' and cannot be labeled 'measured'.",
+            )
+        checks.append(f"epistemic_guard:ALLOW({concept.epistemic_class})")
+
     return True, checks, None
 
 

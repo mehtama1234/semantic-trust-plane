@@ -38,6 +38,8 @@ class OKFConcept:
     body_markdown: str
     body_start_char: int
     body_end_char: int
+    epistemic_class: str = "measured"
+    execution_boundary: str = "read_only"
 
 
 @dataclass(frozen=True)
@@ -109,6 +111,7 @@ class QueryRequest:
     filters: dict[str, str] = field(default_factory=dict)
     requested_fields: tuple[str, ...] = ()
     traceparent: str = ""
+    requested_epistemic_label: str | None = None
 
 
 @dataclass(frozen=True)

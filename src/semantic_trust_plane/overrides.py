@@ -138,3 +138,21 @@ class OverrideGovernanceQueue:
         from dataclasses import asdict
 
         return [asdict(p) for p in self._proposals.values()]
+
+    def export_dpo_pairs(self) -> list[dict[str, Any]]:
+        """Export approved policy overrides as dataforge-align preference pairs."""
+        pairs: list[dict[str, Any]] = []
+        for p in self._proposals.values():
+            if p.kind == "policy_override" and p.status == "APPROVED":
+                pairs.append(
+                    {
+                        "id": f"stp_{p.proposal_id.lower()}",
+                        "domain": "semantic_governance",
+                        "prompt": f"Apply governed OKF policy for {p.concept_id}: {p.summary}",
+                        "chosen": p.decision_meaning or p.rationale,
+                        "rejected": f"Unverified agent answer prior to override (receipt {p.receipt_hash[:12]}).",
+                        "receipt_hash": p.receipt_hash,
+                        "signature_hmac_sha256": p.decision_signature,
+                    }
+                )
+        return pairs

@@ -213,3 +213,64 @@ def test_governed_attest_blocks_broken_formula_and_allows_safe_change(tmp_path: 
     report = run_locked_eval_gate(tmp_path)
     assert report.passed is True
 
+
+def test_epistemic_guard_and_dpo_override_export(tmp_path: Path) -> None:
+    shutil.copytree(REPO_ROOT / "okf", tmp_path / "okf")
+    shutil.copytree(REPO_ROOT / "ossie", tmp_path / "ossie")
+
+    # Mark net_revenue as simulated in the isolated copy
+    nr_md = tmp_path / "okf" / "finance" / "net_revenue.md"
+    nr_md.write_text(
+        nr_md.read_text(encoding="utf-8").replace(
+            "action_boundary: read_only",
+            "action_boundary: read_only\nepistemic_class: simulated",
+        ),
+        encoding="utf-8",
+    )
+
+    conn = init_warehouse(":memory:")
+    engine = SemanticTrustEngine(tmp_path, conn)
+    analyst = Principal(user_id="alice", role="finance_analyst", org_id="org-us")
+
+    # Requesting 'measured' label on a 'simulated' concept MUST be DENIED
+    blocked = engine.execute(
+        QueryRequest(
+            principal=analyst,
+            concept_id="concept.net_revenue",
+            requested_epistemic_label="measured",
+        )
+    )
+    assert blocked.status == "DENIED"
+    assert "Epistemic boundary violation" in (blocked.abstention_or_denial_reason or "")
+
+    # Verify DPO export endpoint on approved policy_override
+    app = create_app(REPO_ROOT)
+    client = TestClient(app)
+    p = client.post(
+        "/v1/proposals",
+        json={
+            "kind": "policy_override",
+            "concept_id": "concept.net_revenue",
+            "receipt_hash": blocked.receipt_hash,
+            "proposed_by": "alice",
+            "summary": "Clarify credit memo timing rule",
+            "rationale": "Credit memos posted within 48h of quarter close belong to the closing quarter.",
+        },
+    )
+    assert p.status_code == 200
+    pid = p.json()["proposal_id"]
+    rev = client.post(
+        f"/v1/proposals/{pid}/review",
+        json={
+            "reviewer_id": "dana",
+            "reviewer_role": "finance_controller",
+            "approve": True,
+            "meaning": "Approved: credit memos within 48h of quarter close accrue to closing quarter.",
+        },
+    )
+    assert rev.status_code == 200
+    dpo = client.get("/v1/proposals/export-dpo")
+    assert dpo.status_code == 200
+    assert dpo.json()["count"] == 1
+    assert dpo.json()["pairs"][0]["domain"] == "semantic_governance"
+

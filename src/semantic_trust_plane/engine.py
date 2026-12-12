@@ -270,6 +270,7 @@ class SemanticTrustEngine:
                 "sql_sha256": sql_hash,
                 "policy_checks": policy_checks,
                 "row_count": len(rows),
+                "autonomous_action_executed": False,
             }
         )
         return QueryDecision(

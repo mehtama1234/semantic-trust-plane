@@ -24,6 +24,7 @@ class QueryPayload(BaseModel):
     group_by: list[str] = Field(default_factory=lambda: ["customer_segment"])
     filters: dict[str, str] = Field(default_factory=lambda: {"fiscal_quarter": "Q3-2026"})
     requested_fields: list[str] = Field(default_factory=list)
+    requested_epistemic_label: str | None = None
 
 
 class ProposalPayload(BaseModel):
@@ -95,6 +96,7 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
             filters=payload.filters,
             requested_fields=tuple(payload.requested_fields),
             traceparent=traceparent,
+            requested_epistemic_label=payload.requested_epistemic_label,
         )
         return asdict(engine.execute(req))
 
@@ -115,6 +117,11 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
     @app.get("/v1/proposals")
     def list_proposals() -> list[dict[str, Any]]:
         return proposals.list_all()
+
+    @app.get("/v1/proposals/export-dpo")
+    def export_dpo() -> dict[str, Any]:
+        pairs = proposals.export_dpo_pairs()
+        return {"count": len(pairs), "pairs": pairs}
 
     @app.post("/v1/proposals")
     def create_proposal(payload: ProposalPayload) -> dict[str, Any]:

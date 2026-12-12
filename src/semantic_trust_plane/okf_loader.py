@@ -57,6 +57,8 @@ def parse_okf_file(path: Path, repo_root: Path) -> OKFConcept:
         forbidden_fields=tuple(str(f).lower() for f in meta.get("forbidden_fields", [])),
         max_staleness_hours=int(meta.get("max_staleness_hours", 24)),
         action_boundary=str(meta.get("action_boundary", "read_only")),
+        epistemic_class=str(meta.get("epistemic_class", "measured")),
+        execution_boundary=str(meta.get("execution_boundary", meta.get("action_boundary", "read_only"))),
         source_path=rel_path,
         doc_sha256=hashlib.sha256(raw.encode("utf-8")).hexdigest(),
         body_markdown=body,
