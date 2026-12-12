@@ -159,13 +159,31 @@ def compile_ossie_sql(
     principal: Principal,
     group_by: tuple[str, ...] = (),
     filters: dict[str, str] | None = None,
+    dialect: str = "sqlite",
 ) -> tuple[str, list[Any]]:
-    """Compile an attested Apache Ossie metric into parameterized SQL with mandatory RLS."""
+    """Compile an attested Apache Ossie metric into parameterized SQL with mandatory RLS.
+
+    Supported dialects: `sqlite`, `duckdb`, `postgres`, `snowflake`, `bigquery`.
+    """
+    dialect_norm = dialect.strip().lower()
+    if dialect_norm not in {"sqlite", "duckdb", "postgres", "snowflake", "bigquery"}:
+        raise ValueError(f"Unsupported SQL dialect '{dialect}'")
+
     if metric_name not in model.metrics:
         raise ValueError(f"Unknown metric '{metric_name}' in model '{model.model_name}'")
 
     metric = model.metrics[metric_name]
     filters = filters or {}
+
+    def _placeholder(idx: int) -> str:
+        if dialect_norm in {"postgres", "snowflake"}:
+            return "%s"
+        if dialect_norm == "bigquery":
+            return f"@p{idx}"
+        return "?"
+
+    def _quote_table(tbl: str) -> str:
+        return f"`{tbl}`" if dialect_norm == "bigquery" else tbl
 
     select_parts: list[str] = []
     group_parts: list[str] = []
@@ -183,7 +201,7 @@ def compile_ossie_sql(
     for rel_name in metric.requires_joins:
         rel = model.relationships[rel_name]
         join_clauses.append(
-            f"{rel.join_type} JOIN {rel.to_table} "
+            f"{rel.join_type} JOIN {_quote_table(rel.to_table)} "
             f"ON {rel.from_table}.{rel.from_column} = {rel.to_table}.{rel.to_column}"
         )
 
@@ -194,8 +212,8 @@ def compile_ossie_sql(
     rls_dims = [d for d in model.dimensions.values() if d.rls_key]
     if rls_dims and not (principal.role == "executive" and principal.allow_cross_org):
         for rls_dim in rls_dims:
-            where_clauses.append(f"({rls_dim.sql} = ?)")
             params.append(principal.org_id)
+            where_clauses.append(f"({rls_dim.sql} = {_placeholder(len(params))})")
 
     # Parameterized caller filters (validated against declared Ossie dimensions)
     for fdim, fval in sorted(filters.items()):
@@ -209,12 +227,12 @@ def compile_ossie_sql(
                     f"cannot filter {fdim}='{fval}'."
                 )
             continue
-        where_clauses.append(f"({dim.sql} = ?)")
         params.append(fval)
+        where_clauses.append(f"({dim.sql} = {_placeholder(len(params))})")
 
     sql_lines = [
         f"SELECT {', '.join(select_parts)}",
-        f"FROM {model.base_table}",
+        f"FROM {_quote_table(model.base_table)}",
         *join_clauses,
     ]
     if where_clauses:

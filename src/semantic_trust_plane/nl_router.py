@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import os
 import re
 from dataclasses import dataclass
 
@@ -136,3 +138,63 @@ def resolve_nl_question(
         extracted_epistemic_label=epistemic_label,
         request=req,
     )
+
+
+def resolve_nl_question_with_gemini(
+    question: str,
+    principal: Principal,
+    catalog: dict[str, OKFConcept],
+    *,
+    traceparent: str = "",
+    model: str = "gemini-2.5-flash",
+) -> NLResolution:
+    """Optional Gemini structured-intent resolver (NEVER generates raw SQL).
+
+    Uses `google-genai` when `GEMINI_API_KEY` is configured and installed; falls back
+    deterministically to `resolve_nl_question()` offline or on any API error.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        return resolve_nl_question(question, principal, catalog, traceparent=traceparent)
+    try:
+        from google import genai  # type: ignore[import-not-found]
+
+        client = genai.Client(api_key=api_key)
+        catalog_summary = [
+            {"id": c.concept_id, "title": c.title, "domain": c.domain}
+            for c in catalog.values()
+        ]
+        prompt = (
+            "Map the user question to ONE concept_id from this catalog (or 'concept.unmatched_nl_query'). "
+            "Return STRICT JSON with keys: concept_id (str), group_by (list[str]), filters (dict[str,str]), "
+            "requested_fields (list[str]), requested_epistemic_label (str|null). Never output SQL.\n"
+            f"Catalog: {json.dumps(catalog_summary)}\nQuestion: {question}"
+        )
+        resp = client.models.generate_content(model=model, contents=prompt)
+        parsed = json.loads((resp.text or "").strip().removeprefix("```json").removesuffix("```").strip())
+        cid = str(parsed.get("concept_id") or "concept.unmatched_nl_query")
+        group_by = tuple(str(x) for x in (parsed.get("group_by") or []))
+        filters = {str(k): str(v) for k, v in (parsed.get("filters") or {}).items()}
+        req_fields = tuple(str(x) for x in (parsed.get("requested_fields") or []))
+        ep_label = parsed.get("requested_epistemic_label")
+        req = QueryRequest(
+            principal=principal,
+            concept_id=cid,
+            group_by=group_by,
+            filters=filters,
+            requested_fields=req_fields,
+            traceparent=traceparent,
+            requested_epistemic_label=str(ep_label) if ep_label else None,
+        )
+        return NLResolution(
+            question=question,
+            matched_concept_id=cid,
+            confidence=0.92 if cid in catalog else 0.0,
+            extracted_group_by=group_by,
+            extracted_filters=filters,
+            extracted_requested_fields=req_fields,
+            extracted_epistemic_label=str(ep_label) if ep_label else None,
+            request=req,
+        )
+    except Exception:
+        return resolve_nl_question(question, principal, catalog, traceparent=traceparent)

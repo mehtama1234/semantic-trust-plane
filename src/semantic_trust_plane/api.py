@@ -12,8 +12,20 @@ from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .models import Principal, QueryRequest
 from .nl_router import resolve_nl_question
+from .ossie_compiler import compile_ossie_sql, verify_attestation
 from .overrides import OverrideGovernanceQueue
 from .warehouse import init_warehouse
+
+
+class CompilePayload(BaseModel):
+    concept_id: str = Field(..., examples=["concept.net_revenue"])
+    dialect: str = Field(default="bigquery", pattern="^(sqlite|duckdb|postgres|snowflake|bigquery)$")
+    user_id: str = "alice"
+    role: str = "finance_analyst"
+    org_id: str = "org-us"
+    allow_cross_org: bool = False
+    group_by: list[str] = Field(default_factory=lambda: ["customer_segment"])
+    filters: dict[str, str] = Field(default_factory=lambda: {"fiscal_quarter": "Q3-2026"})
 
 
 class AskPayload(BaseModel):
@@ -86,6 +98,38 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
         return {
             "all_verified": all(c.verified for c in checks),
             "checks": [asdict(c) for c in checks],
+        }
+
+    @app.post("/v1/compile")
+    def compile_sql_preview(payload: CompilePayload) -> dict[str, Any]:
+        catalog = engine.load_catalog()
+        if payload.concept_id not in catalog:
+            return {"status": "ABSTAINED", "reason": f"Unknown concept '{payload.concept_id}'"}
+        concept = catalog[payload.concept_id]
+        att, model = verify_attestation(concept, root)
+        if not att.verified or model is None:
+            return {"status": "DRIFT_BLOCKED", "reason": att.reason}
+        principal = Principal(
+            user_id=payload.user_id,
+            role=payload.role,
+            org_id=payload.org_id,
+            allow_cross_org=payload.allow_cross_org,
+        )
+        sql, params = compile_ossie_sql(
+            model=model,
+            metric_name=concept.ossie_metric,
+            principal=principal,
+            group_by=tuple(payload.group_by),
+            filters=payload.filters,
+            dialect=payload.dialect,
+        )
+        return {
+            "status": "COMPILED",
+            "dialect": payload.dialect,
+            "concept_id": payload.concept_id,
+            "ossie_sha256": model.actual_sha256,
+            "sql": sql,
+            "params": params,
         }
 
     @app.post("/v1/query")

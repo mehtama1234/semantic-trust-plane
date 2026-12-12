@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: semantic-trust-plane
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: SEMANTIC_RLS_SETTING
+        value: app.org_id

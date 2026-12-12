@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .attest import governed_attest_concept
+from .dbt_importer import import_dbt_schema
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .mcp_server import SemanticTrustMCPServer
@@ -54,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
 
     aw = sub.add_parser("audit-workspace", help="Verify OKF <-> Ossie SHA-256 attestations across all repos under a root directory")
     aw.add_argument("--root", type=Path, required=True, help="Workspace parent directory containing multiple repos")
+
+    dbt_p = sub.add_parser("import-dbt", help="Import a dbt schema.yml into SHA-256-attested Apache Ossie + OKF files")
+    dbt_p.add_argument("--schema", type=Path, required=True, help="Path to dbt schema.yml")
+    dbt_p.add_argument("--out-root", type=Path, default=_default_repo_root())
+    dbt_p.add_argument("--domain", default="analytics")
 
     srv = sub.add_parser("serve", help="Run FastAPI control plane & Signal-Desk UI")
     srv.add_argument("--host", default="127.0.0.1")
@@ -131,6 +137,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 0 if all_ok else 1
+
+    if args.command == "import-dbt":
+        imported = import_dbt_schema(args.schema, args.out_root, domain=args.domain)
+        print(json.dumps([asdict(x) for x in imported], indent=2))
+        return 0
 
     if args.command == "query":
         conn = init_warehouse(":memory:")

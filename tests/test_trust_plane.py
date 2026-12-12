@@ -10,11 +10,13 @@ from fastapi.testclient import TestClient
 from semantic_trust_plane.api import create_app
 from semantic_trust_plane.attest import governed_attest_concept
 from semantic_trust_plane.backends import PostgresRLSWarehouseBackend
+from semantic_trust_plane.dbt_importer import import_dbt_schema
 from semantic_trust_plane.engine import SemanticTrustEngine
 from semantic_trust_plane.eval_gate import run_locked_eval_gate
 from semantic_trust_plane.ledger import ReceiptLedger, verify_audit_bundle
 from semantic_trust_plane.mcp_server import SemanticTrustMCPServer
 from semantic_trust_plane.models import Principal, QueryRequest
+from semantic_trust_plane.nl_router import resolve_nl_question_with_gemini
 from semantic_trust_plane.warehouse import init_warehouse
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -377,4 +379,67 @@ def test_nl_ask_endpoint_and_merkle_audit_bundle_verification() -> None:
     bad_ok, msg = verify_audit_bundle(bundle)
     assert bad_ok is False
     assert "Merkle root mismatch" in msg
+
+
+def test_multi_warehouse_dialects_dbt_importer_and_gemini_fallback(tmp_path: Path) -> None:
+    app = create_app(REPO_ROOT)
+    client = TestClient(app)
+
+    # 1. BigQuery dialect uses backticks + @p1/@p2 named params
+    bq = client.post(
+        "/v1/compile",
+        json={
+            "concept_id": "concept.net_revenue",
+            "dialect": "bigquery",
+            "group_by": ["customer_segment"],
+            "filters": {"fiscal_quarter": "Q3-2026"},
+        },
+    )
+    assert bq.status_code == 200
+    bq_body = bq.json()
+    assert bq_body["status"] == "COMPILED"
+    assert "`fact_ledger`" in bq_body["sql"]
+    assert "@p1" in bq_body["sql"] and "@p2" in bq_body["sql"]
+
+    # 2. Snowflake dialect uses %s positional params
+    sf = client.post(
+        "/v1/compile",
+        json={"concept_id": "concept.net_revenue", "dialect": "snowflake", "filters": {"fiscal_quarter": "Q3-2026"}},
+    )
+    assert sf.status_code == 200
+    assert "%s" in sf.json()["sql"]
+
+    # 3. dbt schema.yml importer produces zero-drift SHA-256-attested OKF + Ossie pack
+    dbt_schema = tmp_path / "schema.yml"
+    dbt_schema.write_text(
+        "version: 2\n"
+        "models:\n"
+        "  - name: mart_subscriptions\n"
+        "    description: Clean subscription mart.\n"
+        "    columns:\n"
+        "      - name: org_id\n"
+        "      - name: plan_tier\n"
+        "      - name: customer_email\n"
+        "        meta:\n"
+        "          pii: true\n"
+        "      - name: updated_at\n",
+        encoding="utf-8",
+    )
+    out_repo = tmp_path / "imported_repo"
+    imported = import_dbt_schema(dbt_schema, out_repo, domain="saas")
+    assert len(imported) == 1
+    assert imported[0].concept_id == "concept.mart_subscriptions_count"
+
+    conn = init_warehouse(":memory:")
+    eng = SemanticTrustEngine(out_repo, conn)
+    checks = eng.verify_all_attestations()
+    assert len(checks) == 1 and checks[0].verified is True
+
+    # 4. Gemini resolver falls back cleanly to deterministic router offline
+    res = resolve_nl_question_with_gemini(
+        "What was Q3 Net Revenue by customer segment?",
+        Principal(user_id="alice", role="finance_analyst", org_id="org-us"),
+        SemanticTrustEngine(REPO_ROOT, conn).load_catalog(),
+    )
+    assert res.matched_concept_id == "concept.net_revenue"
 
