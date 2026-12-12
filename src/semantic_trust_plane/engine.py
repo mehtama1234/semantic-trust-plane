@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from .authority import check_authority_and_boundaries, check_freshness_sla
+from .ledger import ReceiptLedger
+from .models import (
+    AttestationCheck,
+    OKFConcept,
+    PolicyCitation,
+    QueryDecision,
+    QueryRequest,
+)
+from .okf_loader import load_okf_catalog
+from .ossie_compiler import compile_ossie_sql, verify_attestation
+
+
+class SemanticTrustEngine:
+    """End-to-end OKF + Apache Ossie + SHA-256 + RLS + Receipt runtime."""
+
+    def __init__(
+        self,
+        repo_root: Path,
+        warehouse_conn: sqlite3.Connection,
+        ledger: ReceiptLedger | None = None,
+    ) -> None:
+        self.repo_root = repo_root.resolve()
+        self.conn = warehouse_conn
+        self.ledger = ledger if ledger is not None else ReceiptLedger()
+
+    def load_catalog(self) -> dict[str, OKFConcept]:
+        return load_okf_catalog(self.repo_root)
+
+    def verify_all_attestations(self) -> list[AttestationCheck]:
+        catalog = self.load_catalog()
+        checks: list[AttestationCheck] = []
+        for concept in catalog.values():
+            check, _ = verify_attestation(concept, self.repo_root)
+            checks.append(check)
+        return checks
+
+    def execute(self, request: QueryRequest) -> QueryDecision:
+        catalog = self.load_catalog()
+        policy_checks: list[str] = []
+
+        # 1. Resolve OKF concept (abstain if unattested/unknown)
+        if request.concept_id not in catalog:
+            reason = (
+                f"Unattested concept '{request.concept_id}': no OKF policy exists in catalog. "
+                "Calibrated abstention triggered."
+            )
+            policy_checks.append("okf_catalog:MISS")
+            return self._record_and_build(
+                status="ABSTAINED",
+                request=request,
+                summary=reason,
+                rows=[],
+                compiled_sql=None,
+                okf_sha256=None,
+                ossie_sha256=None,
+                attestation_verified=False,
+                policy_checks=policy_checks,
+                citation=None,
+                abstention_or_denial_reason=reason,
+                recommended_next_step="Author an OKF concept file pinned to an Apache Ossie model and pass CI.",
+            )
+
+        concept = catalog[request.concept_id]
+        policy_checks.append(f"okf_catalog:HIT({concept.concept_id})")
+        citation = PolicyCitation(
+            concept_id=concept.concept_id,
+            source_path=concept.source_path,
+            doc_sha256=concept.doc_sha256,
+            start_char=concept.body_start_char,
+            end_char=concept.body_end_char,
+        )
+
+        # 2. Per-request RBAC, PII boundary, and RLS authorization check
+        allowed, auth_checks, deny_reason = check_authority_and_boundaries(concept, request)
+        policy_checks.extend(auth_checks)
+        if not allowed:
+            return self._record_and_build(
+                status="DENIED",
+                request=request,
+                summary=deny_reason or "Request denied by OKF policy.",
+                rows=[],
+                compiled_sql=None,
+                okf_sha256=concept.doc_sha256,
+                ossie_sha256=None,
+                attestation_verified=False,
+                policy_checks=policy_checks,
+                citation=citation,
+                abstention_or_denial_reason=deny_reason,
+                recommended_next_step=f"Request elevated grant from domain owner ({concept.owner}) or remove forbidden fields.",
+            )
+
+        # 3. Fail-closed SHA-256 cryptographic attestation check (OKF <-> Apache Ossie)
+        att_check, ossie_model = verify_attestation(concept, self.repo_root)
+        if not att_check.verified or ossie_model is None:
+            policy_checks.append("sha256_attestation:DRIFT_BLOCKED")
+            return self._record_and_build(
+                status="DRIFT_BLOCKED",
+                request=request,
+                summary=att_check.reason,
+                rows=[],
+                compiled_sql=None,
+                okf_sha256=concept.doc_sha256,
+                ossie_sha256=att_check.actual_sha256 or None,
+                attestation_verified=False,
+                policy_checks=policy_checks,
+                citation=citation,
+                abstention_or_denial_reason=att_check.reason,
+                recommended_next_step="Review Ossie YAML diff, run locked-exam CI, and re-attest SHA-256 in OKF frontmatter.",
+            )
+        policy_checks.append(f"sha256_attestation:VERIFIED({att_check.actual_sha256[:12]})")
+
+        # 4. Deterministic Apache Ossie SQL compilation with mandatory RLS
+        try:
+            sql, params = compile_ossie_sql(
+                model=ossie_model,
+                metric_name=concept.ossie_metric,
+                principal=request.principal,
+                group_by=request.group_by,
+                filters=request.filters,
+            )
+        except PermissionError as exc:
+            policy_checks.append("rls_compile:DENY")
+            return self._record_and_build(
+                status="DENIED",
+                request=request,
+                summary=str(exc),
+                rows=[],
+                compiled_sql=None,
+                okf_sha256=concept.doc_sha256,
+                ossie_sha256=ossie_model.actual_sha256,
+                attestation_verified=True,
+                policy_checks=policy_checks,
+                citation=citation,
+                abstention_or_denial_reason=str(exc),
+                recommended_next_step="Query within your authorized org_id scope.",
+            )
+        except ValueError as exc:
+            policy_checks.append("ossie_compile:ABSTAIN")
+            return self._record_and_build(
+                status="ABSTAINED",
+                request=request,
+                summary=f"Cannot compile query safely: {exc}",
+                rows=[],
+                compiled_sql=None,
+                okf_sha256=concept.doc_sha256,
+                ossie_sha256=ossie_model.actual_sha256,
+                attestation_verified=True,
+                policy_checks=policy_checks,
+                citation=citation,
+                abstention_or_denial_reason=str(exc),
+                recommended_next_step="Use only dimensions declared in the attested Apache Ossie model.",
+            )
+
+        # 5. Execute parameterized SQL against warehouse
+        cur = self.conn.execute(sql, params)
+        raw_rows = [dict(r) for r in cur.fetchall()]
+
+        # 6. Freshness SLA check (calibrated abstention if stale or empty)
+        latest_ts: str | None = None
+        clean_rows: list[dict[str, Any]] = []
+        for r in raw_rows:
+            ts = r.pop("latest_updated_at", None)
+            if ts and (latest_ts is None or ts > latest_ts):
+                latest_ts = ts
+            clean_rows.append(r)
+
+        metric_values = [r.get(concept.ossie_metric) for r in clean_rows]
+        if not clean_rows or all(v is None for v in metric_values):
+            reason = "No matching posted/active records found for the requested scope and filters."
+            policy_checks.append("data_coverage:EMPTY")
+            return self._record_and_build(
+                status="ABSTAINED",
+                request=request,
+                summary=reason,
+                rows=[],
+                compiled_sql=sql,
+                okf_sha256=concept.doc_sha256,
+                ossie_sha256=ossie_model.actual_sha256,
+                attestation_verified=True,
+                policy_checks=policy_checks,
+                citation=citation,
+                abstention_or_denial_reason=reason,
+                recommended_next_step="Verify filter values or wait for period close.",
+            )
+
+        fresh_ok, fresh_note = check_freshness_sla(latest_ts, concept.max_staleness_hours)
+        if not fresh_ok:
+            policy_checks.append("freshness:STALE_ABSTAIN")
+            return self._record_and_build(
+                status="ABSTAINED",
+                request=request,
+                summary=f"Calibrated abstention: {fresh_note}",
+                rows=[],
+                compiled_sql=sql,
+                okf_sha256=concept.doc_sha256,
+                ossie_sha256=ossie_model.actual_sha256,
+                attestation_verified=True,
+                policy_checks=policy_checks,
+                citation=citation,
+                abstention_or_denial_reason=fresh_note,
+                recommended_next_step="Refresh warehouse pipeline before relying on this metric.",
+            )
+        policy_checks.append(fresh_note)
+
+        # 7. Build verified explanation & action boundary note
+        metric_spec = ossie_model.metrics[concept.ossie_metric]
+        next_step = (
+            "Read-only verified answer. External actions require separate HITL sign-off."
+            if concept.action_boundary == "read_only"
+            else "You may propose an escalation draft; PO issuance requires explicit human approval."
+        )
+        summary = (
+            f"Verified {concept.title} ({metric_spec.unit}) via attested Ossie model "
+            f"'{ossie_model.model_name}' (SHA-256 {ossie_model.actual_sha256[:12]}). "
+            f"Default filters applied: {[f.name for f in ossie_model.default_filters]}."
+        )
+
+        return self._record_and_build(
+            status="VERIFIED",
+            request=request,
+            summary=summary,
+            rows=clean_rows,
+            compiled_sql=sql,
+            okf_sha256=concept.doc_sha256,
+            ossie_sha256=ossie_model.actual_sha256,
+            attestation_verified=True,
+            policy_checks=policy_checks,
+            citation=citation,
+            recommended_next_step=next_step,
+        )
+
+    def _record_and_build(
+        self,
+        *,
+        status: Any,
+        request: QueryRequest,
+        summary: str,
+        rows: list[dict[str, Any]],
+        compiled_sql: str | None,
+        okf_sha256: str | None,
+        ossie_sha256: str | None,
+        attestation_verified: bool,
+        policy_checks: list[str],
+        citation: PolicyCitation | None,
+        abstention_or_denial_reason: str | None = None,
+        recommended_next_step: str | None = None,
+    ) -> QueryDecision:
+        sql_hash = (
+            hashlib.sha256(compiled_sql.encode("utf-8")).hexdigest() if compiled_sql else None
+        )
+        idx, receipt_hash = self.ledger.append(
+            {
+                "status": status,
+                "concept_id": request.concept_id,
+                "principal_user": request.principal.user_id,
+                "principal_role": request.principal.role,
+                "principal_org": request.principal.org_id,
+                "traceparent": request.traceparent,
+                "okf_sha256": okf_sha256,
+                "ossie_sha256": ossie_sha256,
+                "attestation_verified": attestation_verified,
+                "sql_sha256": sql_hash,
+                "policy_checks": policy_checks,
+                "row_count": len(rows),
+            }
+        )
+        return QueryDecision(
+            status=status,
+            concept_id=request.concept_id,
+            summary=summary,
+            rows=rows,
+            compiled_sql=compiled_sql,
+            okf_sha256=okf_sha256,
+            ossie_sha256=ossie_sha256,
+            attestation_verified=attestation_verified,
+            policy_checks=policy_checks,
+            citation=citation,
+            receipt_hash=receipt_hash,
+            receipt_index=idx,
+            abstention_or_denial_reason=abstention_or_denial_reason,
+            recommended_next_step=recommended_next_step,
+        )

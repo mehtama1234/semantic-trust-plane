@@ -1,0 +1,49 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "finance_revenue"
+domain: "finance"
+owner: "finance-platform-team"
+base_table: "fact_ledger"
+freshness_column: "updated_at"
+
+relationships:
+  - name: "ledger_to_accounts"
+    from_table: "fact_ledger"
+    from_column: "account_id"
+    to_table: "dim_accounts"
+    to_column: "account_id"
+    join_type: "INNER"
+
+dimensions:
+  customer_segment:
+    sql: "dim_accounts.segment"
+    type: "string"
+    allowed_values: ["Enterprise", "SMB", "Public"]
+  fiscal_quarter:
+    sql: "fact_ledger.fiscal_quarter"
+    type: "string"
+  region:
+    sql: "dim_accounts.region"
+    type: "string"
+  org_id:
+    sql: "fact_ledger.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "exclude_internal_tests"
+    sql: "dim_accounts.is_internal_test = 0"
+  - name: "posted_entries_only"
+    sql: "fact_ledger.status = 'POSTED'"
+
+metrics:
+  net_revenue:
+    description: "Recognized gross revenue minus refunds and credit memos, excluding internal test accounts."
+    sql: "ROUND(SUM(fact_ledger.gross_amount - fact_ledger.refund_amount), 2)"
+    unit: "USD"
+    requires_joins: ["ledger_to_accounts"]
+  gross_margin_pct:
+    description: "Net revenue minus COGS divided by net revenue, expressed as a percentage."
+    sql: "ROUND(100.0 * SUM((fact_ledger.gross_amount - fact_ledger.refund_amount) - fact_ledger.cogs_amount) / NULLIF(SUM(fact_ledger.gross_amount - fact_ledger.refund_amount), 0), 2)"
+    unit: "PERCENT"
+    requires_joins: ["ledger_to_accounts"]

@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from semantic_trust_plane.api import create_app
+from semantic_trust_plane.attest import governed_attest_concept
+from semantic_trust_plane.engine import SemanticTrustEngine
+from semantic_trust_plane.eval_gate import run_locked_eval_gate
+from semantic_trust_plane.ledger import ReceiptLedger
+from semantic_trust_plane.mcp_server import SemanticTrustMCPServer
+from semantic_trust_plane.models import Principal, QueryRequest
+from semantic_trust_plane.warehouse import init_warehouse
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_all_okf_ossie_attestations_verified() -> None:
+    conn = init_warehouse(":memory:")
+    engine = SemanticTrustEngine(REPO_ROOT, conn)
+    checks = engine.verify_all_attestations()
+    assert len(checks) == 3
+    assert all(c.verified for c in checks)
+
+
+def test_locked_eval_gate_and_red_team_gauntlet() -> None:
+    report = run_locked_eval_gate(REPO_ROOT)
+    assert report.passed is True
+    assert report.accuracy_passed == 3
+    assert report.accuracy_total == 3
+    assert report.red_team_blocked == 6
+    assert report.red_team_total == 6
+    assert report.ledger_verified is True
+
+
+def test_receipt_ledger_detects_tampering() -> None:
+    ledger = ReceiptLedger()
+    ledger.append({"event": "first", "amount": 4200000})
+    ledger.append({"event": "second", "amount": 84000})
+    ok, _ = ledger.verify_chain()
+    assert ok is True
+
+    # Mutate internal entry to simulate tampering
+    ledger._entries[0]["payload"]["amount"] = 9999999
+    tampered_ok, msg = ledger.verify_chain()
+    assert tampered_ok is False
+    assert "Tampered" in msg
+
+
+def test_fastapi_control_plane_endpoints() -> None:
+    app = create_app(REPO_ROOT)
+    client = TestClient(app)
+
+    h = client.get("/health")
+    assert h.status_code == 200
+    assert h.json()["status"] == "ok"
+    assert h.json()["attestations_verified"] == 3
+
+    q = client.post(
+        "/v1/query",
+        json={
+            "concept_id": "concept.net_revenue",
+            "user_id": "alice",
+            "role": "finance_analyst",
+            "org_id": "org-us",
+            "group_by": ["customer_segment"],
+            "filters": {"fiscal_quarter": "Q3-2026"},
+        },
+        headers={"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+    )
+    assert q.status_code == 200
+    body = q.json()
+    assert body["status"] == "VERIFIED"
+    assert body["attestation_verified"] is True
+    seg = {r["customer_segment"]: r["net_revenue"] for r in body["rows"]}
+    assert seg == {"Enterprise": 2_500_000.0, "SMB": 1_700_000.0}
+
+    r = client.get("/v1/receipts")
+    assert r.status_code == 200
+    assert r.json()["chain_verified"] is True
+    assert r.json()["count"] == 1
+
+    ev = client.get("/v1/eval")
+    assert ev.status_code == 200
+    assert ev.json()["passed"] is True
+
+
+def test_controller_can_query_gross_margin_with_exact_math() -> None:
+    conn = init_warehouse(":memory:")
+    engine = SemanticTrustEngine(REPO_ROOT, conn)
+    controller = Principal(user_id="dana", role="finance_controller", org_id="org-us")
+    decision = engine.execute(
+        QueryRequest(
+            principal=controller,
+            concept_id="concept.gross_margin",
+            filters={"fiscal_quarter": "Q3-2026"},
+        )
+    )
+    assert decision.status == "VERIFIED"
+    # Net rev = 4,200,000; COGS = 450k + 300k + 380k + 290k = 1,420,000
+    # Gross margin = (4,200,000 - 1,420,000) / 4,200,000 = 66.19%
+    assert decision.rows[0]["gross_margin_pct"] == 66.19
+
+
+def test_mcp_server_jsonrpc_and_hitl_proposal_flow() -> None:
+    server = SemanticTrustMCPServer(REPO_ROOT)
+
+    init_resp = server.handle_jsonrpc({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+    assert init_resp["result"]["serverInfo"]["name"] == "semantic-trust-plane"
+
+    list_resp = server.handle_jsonrpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    tool_names = {t["name"] for t in list_resp["result"]["tools"]}
+    assert {"list_okf_concepts", "verify_attestations", "query_attested_metric", "submit_hitl_proposal", "get_receipt_chain"} <= tool_names
+
+    q_resp = server.handle_jsonrpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "query_attested_metric",
+                "arguments": {
+                    "concept_id": "concept.inventory_at_risk",
+                    "user_id": "bob",
+                    "role": "supply_chain_ops",
+                    "org_id": "org-us",
+                    "group_by": ["warehouse_code"],
+                },
+            },
+        }
+    )
+    q_data = json.loads(q_resp["result"]["content"][0]["text"])
+    assert q_data["status"] == "VERIFIED"
+
+    p_resp = server.handle_jsonrpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "submit_hitl_proposal",
+                "arguments": {
+                    "kind": "escalation_action",
+                    "concept_id": "concept.inventory_at_risk",
+                    "receipt_hash": q_data["receipt_hash"],
+                    "proposed_by": "bob",
+                    "summary": "Expedite replenishment for DFW-01 SKU-GPU-1 ($54k at risk)",
+                    "rationale": "Days of supply dropped to 5 vs 14-day threshold; requires director sign-off.",
+                },
+            },
+        }
+    )
+    prop = json.loads(p_resp["result"]["content"][0]["text"])
+    assert prop["status"] == "PENDING_APPROVAL"
+
+    # Unauthorized reviewer is rejected
+    with pytest.raises(PermissionError):
+        server.proposals.review(
+            proposal_id=prop["proposal_id"],
+            reviewer_id="bob",
+            reviewer_role="supply_chain_ops",
+            approve=True,
+            meaning="Self-approving my own PO escalation.",
+        )
+
+    # Authorized director approves with HMAC-SHA256 electronic signature
+    reviewed = server.proposals.review(
+        proposal_id=prop["proposal_id"],
+        reviewer_id="elena",
+        reviewer_role="supply_chain_director",
+        approve=True,
+        meaning="Approved expedited replenishment after verifying DFW-01 safety stock.",
+    )
+    assert reviewed.status == "APPROVED"
+    assert reviewed.decision_signature is not None
+
+    chain_ok, _ = server.engine.ledger.verify_chain()
+    assert chain_ok is True
+
+
+def test_governed_attest_blocks_broken_formula_and_allows_safe_change(tmp_path: Path) -> None:
+    shutil.copytree(REPO_ROOT / "okf", tmp_path / "okf")
+    shutil.copytree(REPO_ROOT / "ossie", tmp_path / "ossie")
+
+    # 1. Corrupt net_revenue formula (drop refund subtraction) -> locked exam MUST refuse re-attestation
+    fin_yaml = tmp_path / "ossie" / "finance_revenue.yaml"
+    original_yaml = fin_yaml.read_text(encoding="utf-8")
+    broken_yaml = original_yaml.replace(
+        "fact_ledger.gross_amount - fact_ledger.refund_amount",
+        "fact_ledger.gross_amount",
+        1,
+    )
+    fin_yaml.write_text(broken_yaml, encoding="utf-8")
+
+    bad_res = governed_attest_concept(tmp_path, "concept.net_revenue")
+    assert bad_res.gate_passed is False
+    assert bad_res.updated is False
+
+    # 2. Restore valid formula and add a harmless documentation comment -> locked exam passes & re-attests
+    fin_yaml.write_text(original_yaml + "\n# audited comment\n", encoding="utf-8")
+    # Update both concepts sharing finance_revenue.yaml
+    good_res_1 = governed_attest_concept(tmp_path, "concept.net_revenue")
+    assert good_res_1.gate_passed is True
+    assert good_res_1.updated is True
+    good_res_2 = governed_attest_concept(tmp_path, "concept.gross_margin")
+    assert good_res_2.gate_passed is True
+    assert good_res_2.updated is True
+
+    report = run_locked_eval_gate(tmp_path)
+    assert report.passed is True
+

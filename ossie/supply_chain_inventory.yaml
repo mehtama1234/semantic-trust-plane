@@ -1,0 +1,48 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "supply_chain_inventory"
+domain: "supply_chain"
+owner: "supply-chain-platform-team"
+base_table: "fact_inventory"
+freshness_column: "updated_at"
+
+relationships:
+  - name: "inventory_to_warehouses"
+    from_table: "fact_inventory"
+    from_column: "warehouse_id"
+    to_table: "dim_warehouses"
+    to_column: "warehouse_id"
+    join_type: "INNER"
+
+dimensions:
+  region:
+    sql: "dim_warehouses.region"
+    type: "string"
+  warehouse_code:
+    sql: "dim_warehouses.warehouse_code"
+    type: "string"
+  sku_category:
+    sql: "fact_inventory.sku_category"
+    type: "string"
+  org_id:
+    sql: "fact_inventory.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "active_warehouses_only"
+    sql: "dim_warehouses.is_active = 1"
+  - name: "exclude_quarantine_test_skus"
+    sql: "fact_inventory.is_test_sku = 0"
+
+metrics:
+  inventory_at_risk_usd:
+    description: "Total USD value of on-hand inventory where days_of_supply is below safety_threshold_days."
+    sql: "ROUND(SUM(CASE WHEN fact_inventory.days_of_supply < fact_inventory.safety_threshold_days THEN fact_inventory.on_hand_qty * fact_inventory.unit_cost_usd ELSE 0 END), 2)"
+    unit: "USD"
+    requires_joins: ["inventory_to_warehouses"]
+  at_risk_sku_count:
+    description: "Count of distinct SKUs below safety stock threshold."
+    sql: "COUNT(DISTINCT CASE WHEN fact_inventory.days_of_supply < fact_inventory.safety_threshold_days THEN fact_inventory.sku_id END)"
+    unit: "COUNT"
+    requires_joins: ["inventory_to_warehouses"]

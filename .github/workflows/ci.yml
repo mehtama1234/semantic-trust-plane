@@ -1,0 +1,23 @@
+name: Semantic Trust Plane CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify-and-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and dev dependencies
+        run: pip install -e ".[dev]"
+      - name: Verify OKF <-> Apache Ossie SHA-256 attestations (Zero Drift)
+        run: python -m semantic_trust_plane.cli verify
+      - name: Run Meridian-style locked accuracy exam & 6/6 red-team gauntlet
+        run: python -m semantic_trust_plane.cli eval
+      - name: Run full pytest suite
+        run: pytest -v
