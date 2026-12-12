@@ -74,6 +74,11 @@
   </div>
 
   <div class="card">
+    <h2>OKF &rarr; SHA-256 &rarr; Apache Ossie &rarr; Physical Table Lineage (10 Core Concepts)</h2>
+    <div id="lineage-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;"></div>
+  </div>
+
+  <div class="card">
     <h2>Drop-In GitHub Action for Any Repo (Zero-Drift CI)</h2>
     <pre>- uses: mehtama1234/semantic-trust-plane@main
   with:
@@ -141,6 +146,26 @@ function showSim(k) {
   document.getElementById('sim-out').textContent = JSON.stringify(SIMS[k], null, 2);
 }
 showDialect('bigquery'); showSim('verified');
+const LINEAGE = [
+  ['concept.net_revenue', 'finance_revenue', 'fact_ledger + dim_accounts', 'measured'],
+  ['concept.gross_margin', 'finance_revenue', 'fact_ledger + dim_accounts', 'measured'],
+  ['concept.inventory_at_risk', 'supply_chain_inventory', 'fact_inventory + dim_warehouses', 'measured'],
+  ['concept.revenue_o2c_disputes', 'revenue_o2c_disputes', 'fact_o2c_disputes', 'measured'],
+  ['concept.procurement_duplicate_review', 'procurement_duplicate_review', 'fact_ap_invoices', 'measured'],
+  ['concept.hr_people_ops_exceptions', 'hr_people_ops_exceptions', 'fact_hr_exceptions (Zero PII)', 'measured'],
+  ['concept.it_security_access_review', 'it_security_access_review', 'fact_it_access_reviews', 'measured'],
+  ['concept.legal_contract_review', 'legal_contracts', 'fact_legal_contracts', 'measured'],
+  ['concept.legal_contract_redline_triage', 'legal_contracts', 'fact_legal_contracts', 'measured'],
+  ['concept.silicon_simulated_efficiency', 'silicon_benchmarks', 'fact_silicon_benchmarks', 'simulated']
+];
+document.getElementById('lineage-grid').innerHTML = LINEAGE.map(([cid, mod, tbl, ep]) =>
+  `<div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+    <div style="color:var(--ok);font-weight:700">${cid}</div>
+    <div style="color:var(--muted)">&rarr; ossie/${mod}.yaml</div>
+    <div style="color:var(--accent)">&rarr; ${tbl}</div>
+    <div style="margin-top:4px;color:${ep==='simulated'?'var(--warn)':'var(--muted)'}">epistemic: ${ep}</div>
+  </div>`
+).join('');
 </script>
 </body>
 </html>

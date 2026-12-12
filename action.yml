@@ -32,7 +32,20 @@ runs:
 
     - name: Verify OKF <-> Apache Ossie SHA-256 Attestations (Zero Drift)
       shell: bash
-      run: python -m semantic_trust_plane.cli --repo-root "${{ inputs.repo-root }}" verify
+      run: |
+        set +e
+        python -m semantic_trust_plane.cli --repo-root "${{ inputs.repo-root }}" verify
+        RC=$?
+        if [ "$RC" -ne 0 ]; then
+          echo "::error::OKF <-> Apache Ossie SHA-256 drift detected! Running semantic diff diagnostics against HEAD~1..."
+          for f in $(find "${{ inputs.repo-root }}/ossie" -name "*.yaml" 2>/dev/null); do
+            if git show "HEAD~1:$f" > /tmp/baseline_ossie.yaml 2>/dev/null; then
+              echo "--- Semantic Diff: $f ---"
+              python -m semantic_trust_plane.cli diff /tmp/baseline_ossie.yaml "$f" || true
+            fi
+          done
+          exit "$RC"
+        fi
 
     - name: Run Locked-Exam + 6/6 Red-Team Gate
       if: ${{ inputs.run-eval == 'true' }}
