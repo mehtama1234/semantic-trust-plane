@@ -20,12 +20,18 @@ dev = [
     "pytest>=8.0",
     "httpx>=0.27",
 ]
+e2e = [
+    "playwright>=1.47.0",
+]
 
 [project.scripts]
 trustplane = "semantic_trust_plane.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+semantic_trust_plane = ["static/*.html", "static/*.css", "static/*.js", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
