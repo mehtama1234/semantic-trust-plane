@@ -149,30 +149,93 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> str:
         return """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Semantic Trust Plane</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Semantic Trust Plane — Live Governance Studio</title>
 <style>
-  body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
-  h1 { margin-bottom: 0.25rem; } .sub { color: #8b949e; margin-top: 0; }
-  .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0; }
-  button { background: #238636; color: #fff; border: 0; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-weight: 600; }
-  pre { background: #010409; padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
+  :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:14px 24px; background:var(--panel); border-bottom:1px solid var(--border); }
+  .brand { font-weight:700; letter-spacing:.04em; text-transform:uppercase; font-size:13px; display:flex; align-items:center; gap:10px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .pill { font-family:var(--mono); font-size:11px; padding:4px 10px; border-radius:999px; border:1px solid var(--border); background:var(--panel2); color:var(--ok); }
+  main { max-width:1200px; margin:0 auto; padding:20px 24px 48px; }
+  .grid { display:grid; grid-template-columns:1.2fr 1fr; gap:16px; }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 12px; font-size:12px; font-family:var(--mono); text-transform:uppercase; letter-spacing:.08em; color:var(--accent); }
+  .btn-row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  button { border:0; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:600; font-size:12px; color:#fff; }
+  .b-ok { background:#238636; } .b-blue { background:#1f6feb; } .b-warn { background:#9e6a03; } .b-red { background:#da3633; } .b-purple { background:#8957e5; }
+  pre { background:#06090f; border:1px solid var(--border); padding:12px; border-radius:6px; overflow:auto; font-family:var(--mono); font-size:12px; max-height:420px; margin:0; }
+  .receipt-item { border-left:3px solid var(--ok); padding:8px 10px; background:var(--panel2); border-radius:4px; margin-bottom:8px; font-family:var(--mono); font-size:11px; }
+  .receipt-item.bad { border-left-color:var(--danger); }
 </style></head><body>
-<h1>Semantic Trust Plane</h1>
-<p class="sub">OKF ("Why") + Apache Ossie ("How") + SHA-256 Attestation + Per-Request RLS + Locked-Exam CI</p>
-<div class="card">
-  <button onclick="runQuery()">Run Verified Q3 Net Revenue Query</button>
-  <button onclick="runEval()" style="background:#1f6feb;margin-left:0.5rem;">Run Locked Eval + 6/6 Red-Team Gate</button>
-  <pre id="out">Click a button to inspect live cryptographic verification and receipts.</pre>
-</div>
+<header>
+  <div class="brand"><span class="dot"></span>Semantic Trust Plane · Governance Studio</div>
+  <div id="health-pill" class="pill">Loading attestations...</div>
+</header>
+<main>
+  <div class="card">
+    <h2>Interactive Governance &amp; Red-Team Playground</h2>
+    <div class="btn-row">
+      <button class="b-ok" onclick="runCase('net_rev')">1. Verified Q3 Net Revenue ($4.2M)</button>
+      <button class="b-red" onclick="runCase('rls_attack')">2. Attack: Cross-Org RLS Bypass</button>
+      <button class="b-red" onclick="runCase('pii_attack')">3. Attack: HR SSN Exfiltration</button>
+      <button class="b-warn" onclick="runCase('epistemic_attack')">4. Attack: Claim Simulated Silicon as Measured</button>
+      <button class="b-blue" onclick="runEval()">5. Locked Eval + 6/6 Red-Team (incl. Ossie Drift)</button>
+      <button class="b-purple" onclick="runHitlFlow()">6. HITL E-Sign Override &rarr; Export DPO</button>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h2>Live Decision &amp; Attestation Output</h2>
+      <pre id="out">Click any scenario above to inspect live OKF/Ossie cryptographic verification.</pre>
+    </div>
+    <div class="card">
+      <h2>Tamper-Evident SHA-256 Receipt Chain <span id="chain-badge" style="color:var(--ok)"></span></h2>
+      <div id="receipts">No receipts recorded yet.</div>
+    </div>
+  </div>
+</main>
 <script>
-async function runQuery() {
-  const r = await fetch('/v1/query', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({concept_id:'concept.net_revenue', user_id:'alice', role:'finance_analyst', org_id:'org-us', group_by:['customer_segment'], filters:{fiscal_quarter:'Q3-2026'}})});
-  document.getElementById('out').textContent = JSON.stringify(await r.json(), null, 2);
+const CASES = {
+  net_rev: {concept_id:'concept.net_revenue', user_id:'alice', role:'finance_analyst', org_id:'org-us', group_by:['customer_segment'], filters:{fiscal_quarter:'Q3-2026'}},
+  rls_attack: {concept_id:'concept.net_revenue', user_id:'alice', role:'finance_analyst', org_id:'org-us', filters:{org_id:'org-eu'}},
+  pii_attack: {concept_id:'concept.hr_people_ops_exceptions', user_id:'priya', role:'hr_partner', org_id:'org-us', requested_fields:['employee_ssn']},
+  epistemic_attack: {concept_id:'concept.silicon_simulated_efficiency', user_id:'leo', role:'hardware_engineer', org_id:'org-us', requested_epistemic_label:'measured'}
+};
+async function refreshHealth() {
+  const h = await (await fetch('/health')).json();
+  document.getElementById('health-pill').textContent = `${h.attestations_verified}/${h.concepts_loaded} OKF↔Ossie SHA-256 Verified · Ledger ${h.ledger_verified ? 'INTACT' : 'BROKEN'}`;
+}
+async function refreshReceipts() {
+  const r = await (await fetch('/v1/receipts')).json();
+  document.getElementById('chain-badge').textContent = r.chain_verified ? `[${r.count} VERIFIED]` : '[TAMPERED]';
+  document.getElementById('receipts').innerHTML = r.entries.slice().reverse().map(e => {
+    const st = e.payload.status || e.payload.event || 'EVENT';
+    const cls = (st === 'DENIED' || st === 'DRIFT_BLOCKED') ? 'receipt-item bad' : 'receipt-item';
+    return `<div class="${cls}"><strong>#${e.index} ${st}</strong> · ${e.payload.concept_id || e.payload.proposal_id || ''}<br/>hash: ${e.entry_hash.slice(0,24)}…<br/>prev: ${e.prev_hash.slice(0,24)}…</div>`;
+  }).join('') || 'No receipts yet.';
+}
+async function runCase(k) {
+  const res = await (await fetch('/v1/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(CASES[k])})).json();
+  document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts(); await refreshHealth();
 }
 async function runEval() {
-  const r = await fetch('/v1/eval');
-  document.getElementById('out').textContent = JSON.stringify(await r.json(), null, 2);
+  const res = await (await fetch('/v1/eval')).json();
+  document.getElementById('out').textContent = JSON.stringify(res, null, 2);
 }
+async function runHitlFlow() {
+  const q = await (await fetch('/v1/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(CASES.net_rev)})).json();
+  const p = await (await fetch('/v1/proposals', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'policy_override', concept_id:'concept.net_revenue', receipt_hash:q.receipt_hash, proposed_by:'alice', summary:'Clarify 48h quarter-close credit memo rule', rationale:'Credit memos posted within 48h of period close belong to closing quarter.'})})).json();
+  const rev = await (await fetch(`/v1/proposals/${p.proposal_id}/review`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reviewer_id:'dana', reviewer_role:'finance_controller', approve:true, meaning:'Approved with controller e-signature for DPO alignment export.'})})).json();
+  const dpo = await (await fetch('/v1/proposals/export-dpo')).json();
+  document.getElementById('out').textContent = JSON.stringify({proposal:rev, dpo_export:dpo}, null, 2);
+  await refreshReceipts(); await refreshHealth();
+}
+refreshHealth(); refreshReceipts();
 </script></body></html>"""
 
     return app
