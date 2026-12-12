@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from .models import (
 )
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import compile_ossie_sql, verify_attestation
+from .telemetry import SemanticTelemetry
 
 
 class SemanticTrustEngine:
@@ -27,6 +29,7 @@ class SemanticTrustEngine:
         repo_root: Path,
         warehouse_conn: sqlite3.Connection | WarehouseBackend,
         ledger: ReceiptLedger | None = None,
+        telemetry: SemanticTelemetry | None = None,
     ) -> None:
         self.repo_root = repo_root.resolve()
         if isinstance(warehouse_conn, sqlite3.Connection):
@@ -36,6 +39,7 @@ class SemanticTrustEngine:
             self.backend = warehouse_conn
             self.conn = None
         self.ledger = ledger if ledger is not None else ReceiptLedger()
+        self.telemetry = telemetry if telemetry is not None else SemanticTelemetry()
 
     def load_catalog(self) -> dict[str, OKFConcept]:
         return load_okf_catalog(self.repo_root)
@@ -49,6 +53,7 @@ class SemanticTrustEngine:
         return checks
 
     def execute(self, request: QueryRequest) -> QueryDecision:
+        self._exec_start_ts = time.perf_counter()
         catalog = self.load_catalog()
         policy_checks: list[str] = []
 
@@ -283,6 +288,15 @@ class SemanticTrustEngine:
                 "row_count": len(rows),
                 "autonomous_action_executed": False,
             }
+        )
+        t0 = getattr(self, "_exec_start_ts", None)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3) if t0 is not None else 0.0
+        self.telemetry.record_decision(
+            status=str(status),
+            concept_id=request.concept_id,
+            latency_ms=latency_ms,
+            traceparent=request.traceparent,
+            policy_checks=policy_checks,
         )
         return QueryDecision(
             status=status,

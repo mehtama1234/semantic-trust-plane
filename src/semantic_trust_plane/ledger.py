@@ -2,21 +2,58 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
 class ReceiptLedger:
-    """Append-only SHA-256 hash-chained receipt ledger with offline tamper verification."""
+    """Append-only SHA-256 hash-chained receipt ledger with JSONL or SQLite persistence."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, *, sqlite_path: Path | None = None) -> None:
         self._path = path
+        self._sqlite_path = sqlite_path
+        self._conn: sqlite3.Connection | None = None
         self._entries: list[dict[str, Any]] = []
-        if path and path.exists():
+
+        if sqlite_path is not None:
+            sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            self._conn = sqlite3.connect(str(sqlite_path), check_same_thread=False)
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS receipt_ledger (
+                    idx INTEGER PRIMARY KEY,
+                    timestamp_utc TEXT NOT NULL,
+                    prev_hash TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    entry_hash TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.commit()
+            rows = self._conn.execute(
+                "SELECT idx, timestamp_utc, prev_hash, payload_json, entry_hash FROM receipt_ledger ORDER BY idx ASC"
+            ).fetchall()
+            for r in rows:
+                self._entries.append(
+                    {
+                        "index": int(r[0]),
+                        "timestamp_utc": str(r[1]),
+                        "prev_hash": str(r[2]),
+                        "payload": json.loads(str(r[3])),
+                        "entry_hash": str(r[4]),
+                    }
+                )
+        elif path and path.exists():
             for line in path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
                     self._entries.append(json.loads(line))
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
 
     @property
     def entries(self) -> list[dict[str, Any]]:
@@ -36,7 +73,19 @@ class ReceiptLedger:
         record["entry_hash"] = entry_hash
         self._entries.append(record)
 
-        if self._path:
+        if self._conn is not None:
+            self._conn.execute(
+                "INSERT INTO receipt_ledger (idx, timestamp_utc, prev_hash, payload_json, entry_hash) VALUES (?, ?, ?, ?, ?)",
+                (
+                    index,
+                    record["timestamp_utc"],
+                    prev_hash,
+                    json.dumps(payload, sort_keys=True),
+                    entry_hash,
+                ),
+            )
+            self._conn.commit()
+        elif self._path:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with self._path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, sort_keys=True) + "\n")

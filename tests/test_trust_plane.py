@@ -508,3 +508,43 @@ def test_semantic_diff_flags_governance_regressions_and_graph_endpoint() -> None
     assert "flowchart LR" in body["mermaid"]
     assert "concept.net_revenue" in {n["id"] for n in body["nodes"]}
 
+
+def test_prometheus_metrics_otel_spans_and_sqlite_durable_receipts(tmp_path: Path) -> None:
+    receipt_db = tmp_path / "receipts.sqlite"
+    otel_file = tmp_path / "spans.jsonl"
+
+    app = create_app(REPO_ROOT, receipt_db_path=receipt_db, otel_span_file=otel_file)
+    client = TestClient(app)
+
+    # 1. Execute one VERIFIED query and one DENIED RLS query
+    r1 = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.net_revenue", "user_id": "alice", "role": "finance_analyst", "org_id": "org-us"},
+        headers={"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+    )
+    assert r1.json()["status"] == "VERIFIED"
+    r2 = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.net_revenue", "user_id": "alice", "role": "finance_analyst", "org_id": "org-us", "filters": {"org_id": "org-eu"}},
+    )
+    assert r2.json()["status"] == "DENIED"
+
+    # 2. Check Prometheus /metrics exposition
+    m = client.get("/metrics")
+    assert m.status_code == 200
+    assert 'semantic_trust_queries_total{status="VERIFIED",concept_id="concept.net_revenue"} 1' in m.text
+    assert 'semantic_trust_denials_total{concept_id="concept.net_revenue"} 1' in m.text
+    assert "semantic_trust_query_latency_ms_count 2" in m.text
+
+    # 3. Check OpenTelemetry JSONL spans written with W3C trace_id
+    spans = [json.loads(line) for line in otel_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(spans) == 2
+    assert spans[0]["trace_id"] == "4bf92f3577b34da6a3ce929d0e0e4736"
+
+    # 4. Verify SQLite receipt persistence across process restarts
+    reloaded = ReceiptLedger(sqlite_path=receipt_db)
+    ok, _ = reloaded.verify_chain()
+    assert ok is True
+    assert len(reloaded.entries) == 2
+    reloaded.close()
+

@@ -1,20 +1,23 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import os
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .graph import build_lineage_graph
+from .ledger import ReceiptLedger
 from .models import Principal, QueryRequest
 from .nl_router import resolve_nl_question
 from .ossie_compiler import compile_ossie_sql, verify_attestation
 from .overrides import OverrideGovernanceQueue
+from .telemetry import SemanticTelemetry
 from .warehouse import init_warehouse
 
 
@@ -65,10 +68,19 @@ class ReviewPayload(BaseModel):
     meaning: str
 
 
-def create_app(repo_root: Path | None = None) -> FastAPI:
+def create_app(
+    repo_root: Path | None = None,
+    *,
+    receipt_db_path: Path | None = None,
+    otel_span_file: Path | None = None,
+) -> FastAPI:
     root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
     conn = init_warehouse(":memory:")
-    engine = SemanticTrustEngine(repo_root=root, warehouse_conn=conn)
+    db_env = os.getenv("SEMANTIC_RECEIPT_DB")
+    otel_env = os.getenv("SEMANTIC_OTEL_SPAN_FILE")
+    ledger = ReceiptLedger(sqlite_path=receipt_db_path or (Path(db_env) if db_env else None))
+    telemetry = SemanticTelemetry(otel_span_file=otel_span_file or (Path(otel_env) if otel_env else None))
+    engine = SemanticTrustEngine(repo_root=root, warehouse_conn=conn, ledger=ledger, telemetry=telemetry)
     proposals = OverrideGovernanceQueue(engine.ledger)
 
     app = FastAPI(
@@ -207,6 +219,10 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
     @app.get("/v1/eval")
     def run_eval() -> dict[str, Any]:
         return asdict(run_locked_eval_gate(root))
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    def prometheus_metrics() -> str:
+        return engine.telemetry.render_prometheus()
 
     @app.get("/v1/proposals")
     def list_proposals() -> list[dict[str, Any]]:
