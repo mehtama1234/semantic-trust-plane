@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
 
     aw = sub.add_parser("audit-workspace", help="Verify OKF <-> Ossie SHA-256 attestations across all repos under a root directory")
     aw.add_argument("--root", type=Path, required=True, help="Workspace parent directory containing multiple repos")
+    aw.add_argument("--html-out", type=Path, default=None, help="Optional path to write a zero-CDN HTML Executive Proof Report")
 
     dbt_p = sub.add_parser("import-dbt", help="Import a dbt schema.yml into SHA-256-attested Apache Ossie + OKF files")
     dbt_p.add_argument("--schema", type=Path, required=True, help="Path to dbt schema.yml")
@@ -123,19 +124,44 @@ def main(argv: list[str] | None = None) -> int:
                 }
             )
         all_ok = total_concepts > 0 and total_verified == total_concepts
-        print(
-            json.dumps(
-                {
-                    "workspace_root": str(workspace_root),
-                    "repos_audited": len(repo_reports),
-                    "total_concepts": total_concepts,
-                    "total_verified": total_verified,
-                    "all_verified": all_ok,
-                    "repos": repo_reports,
-                },
-                indent=2,
+        report_obj = {
+            "workspace_root": str(workspace_root),
+            "repos_audited": len(repo_reports),
+            "total_concepts": total_concepts,
+            "total_verified": total_verified,
+            "all_verified": all_ok,
+            "repos": repo_reports,
+        }
+        if args.html_out is not None:
+            rows_html = []
+            for rr in repo_reports:
+                for chk in rr["checks"]:
+                    st_color = "#22c55e" if chk["verified"] else "#ef4444"
+                    st_txt = "VERIFIED" if chk["verified"] else "DRIFT_BLOCKED"
+                    rows_html.append(
+                        f"<tr><td><strong>{rr['repo']}</strong></td>"
+                        f"<td><code>{chk['concept_id']}</code></td>"
+                        f"<td><code>{chk['ossie_model']}</code></td>"
+                        f"<td><code>{chk['actual_sha256'][:16]}…</code></td>"
+                        f"<td style='color:{st_color};font-weight:700'>{st_txt}</td></tr>"
+                    )
+            html_doc = (
+                "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+                "<title>Workspace OKF ↔ Apache Ossie Proof Report</title>"
+                "<style>body{font-family:system-ui,sans-serif;background:#0a0e14;color:#e6edf5;max-width:1100px;margin:2rem auto;padding:0 1rem;}"
+                "table{width:100%;border-collapse:collapse;margin-top:1rem;font-size:13px;}"
+                "th,td{padding:10px 12px;border-bottom:1px solid #243247;text-align:left;}"
+                "th{color:#38bdf8;font-family:ui-monospace,monospace;text-transform:uppercase;font-size:11px;}"
+                "code{font-family:ui-monospace,monospace;color:#c9d5e3;}</style></head><body>"
+                f"<h1>Workspace Zero-Drift Proof Report</h1>"
+                f"<p><strong>{len(repo_reports)} Repositories Audited</strong> · "
+                f"<strong style='color:#22c55e'>{total_verified}/{total_concepts} OKF ↔ Apache Ossie SHA-256 Attestations Verified</strong></p>"
+                f"<table><thead><tr><th>Repository</th><th>OKF Concept</th><th>Apache Ossie Model</th><th>SHA-256</th><th>Status</th></tr></thead>"
+                f"<tbody>{''.join(rows_html)}</tbody></table></body></html>"
             )
-        )
+            args.html_out.parent.mkdir(parents=True, exist_ok=True)
+            args.html_out.write_text(html_doc, encoding="utf-8")
+        print(json.dumps(report_obj, indent=2))
         return 0 if all_ok else 1
 
     if args.command == "import-dbt":
