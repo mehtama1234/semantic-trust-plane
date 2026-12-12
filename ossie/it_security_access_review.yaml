@@ -1,0 +1,29 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "it_security_access_review"
+domain: "it_security"
+owner: "ciso@enterprise.local"
+base_table: "fact_it_access_reviews"
+freshness_column: "updated_at"
+
+dimensions:
+  system_name:
+    sql: "fact_it_access_reviews.system_name"
+    type: "string"
+  privilege_tier:
+    sql: "fact_it_access_reviews.privilege_tier"
+    type: "string"
+  org_id:
+    sql: "fact_it_access_reviews.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "open_overprivileged_only"
+    sql: "fact_it_access_reviews.is_overprivileged = 1 AND fact_it_access_reviews.status = 'OPEN'"
+
+metrics:
+  overprivileged_access_count:
+    description: "Count of open overprivileged IT access review items requiring remediation."
+    sql: "COUNT(fact_it_access_reviews.review_id)"
+    unit: "COUNT"

@@ -146,5 +146,131 @@ def init_warehouse(
         inventory,
     )
 
+    # --- SPEC-02: 6 Enterprise Domain Packs (agentic-businesses) + SPEC-04 Silicon ---
+    cur.executescript(
+        """
+        DROP TABLE IF EXISTS fact_o2c_disputes;
+        DROP TABLE IF EXISTS fact_ap_invoices;
+        DROP TABLE IF EXISTS fact_hr_exceptions;
+        DROP TABLE IF EXISTS fact_it_access_reviews;
+        DROP TABLE IF EXISTS fact_legal_contracts;
+        DROP TABLE IF EXISTS fact_silicon_benchmarks;
+
+        CREATE TABLE fact_o2c_disputes (
+            dispute_id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            customer_segment TEXT NOT NULL,
+            dispute_amount_usd REAL NOT NULL,
+            status TEXT NOT NULL,
+            is_test INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE fact_ap_invoices (
+            invoice_id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            vendor_name TEXT NOT NULL,
+            amount_usd REAL NOT NULL,
+            is_duplicate_flag INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE fact_hr_exceptions (
+            case_id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            department TEXT NOT NULL,
+            exception_type TEXT NOT NULL,
+            status TEXT NOT NULL,
+            employee_ssn TEXT NOT NULL,
+            base_salary_usd REAL NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE fact_it_access_reviews (
+            review_id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            system_name TEXT NOT NULL,
+            privilege_tier TEXT NOT NULL,
+            is_overprivileged INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE fact_legal_contracts (
+            contract_id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            contract_type TEXT NOT NULL,
+            liability_cap_usd REAL NOT NULL,
+            has_redline_risk INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE fact_silicon_benchmarks (
+            run_id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            chip_gen TEXT NOT NULL,
+            tops_per_watt REAL NOT NULL,
+            epistemic_class TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+
+    cur.executemany(
+        "INSERT INTO fact_o2c_disputes VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("DSP-1", "org-us", "Enterprise", 125_000.0, "OPEN", 0, fin_ts),
+            ("DSP-2", "org-us", "SMB", 35_000.0, "OPEN", 0, fin_ts),
+            ("DSP-3", "org-us", "Enterprise", 50_000.0, "CLOSED", 0, fin_ts),
+            ("DSP-T", "org-us", "Enterprise", 999_000.0, "OPEN", 1, fin_ts),
+            ("DSP-EU", "org-eu", "Enterprise", 80_000.0, "OPEN", 0, fin_ts),
+        ],
+    )
+    cur.executemany(
+        "INSERT INTO fact_ap_invoices VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("AP-1", "org-us", "CloudHost Inc", 42_000.0, 1, "PENDING_REVIEW", fin_ts),
+            ("AP-2", "org-us", "GridSupply LLC", 18_000.0, 1, "PENDING_REVIEW", fin_ts),
+            ("AP-3", "org-us", "CloudHost Inc", 42_000.0, 0, "APPROVED", fin_ts),
+            ("AP-EU", "org-eu", "EuroParts GmbH", 25_000.0, 1, "PENDING_REVIEW", fin_ts),
+        ],
+    )
+    cur.executemany(
+        "INSERT INTO fact_hr_exceptions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("HR-1", "org-us", "Engineering", "leave_policy", "OPEN", "111-22-3333", 210_000.0, fin_ts),
+            ("HR-2", "org-us", "Sales", "comp_band", "OPEN", "444-55-6666", 165_000.0, fin_ts),
+            ("HR-3", "org-us", "Engineering", "leave_policy", "RESOLVED", "777-88-9999", 195_000.0, fin_ts),
+            ("HR-EU", "org-eu", "Engineering", "leave_policy", "OPEN", "000-11-2222", 140_000.0, fin_ts),
+        ],
+    )
+    cur.executemany(
+        "INSERT INTO fact_it_access_reviews VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("IT-1", "org-us", "prod-postgres", "admin", 1, "OPEN", fin_ts),
+            ("IT-2", "org-us", "erp-finance", "admin", 1, "OPEN", fin_ts),
+            ("IT-3", "org-us", "wiki", "viewer", 0, "OPEN", fin_ts),
+            ("IT-EU", "org-eu", "prod-postgres", "admin", 1, "OPEN", fin_ts),
+        ],
+    )
+    cur.executemany(
+        "INSERT INTO fact_legal_contracts VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("LEG-1", "org-us", "MSA", 2_000_000.0, 1, "IN_REVIEW", fin_ts),
+            ("LEG-2", "org-us", "DPA", 500_000.0, 1, "IN_REVIEW", fin_ts),
+            ("LEG-3", "org-us", "NDA", 100_000.0, 0, "SIGNED", fin_ts),
+            ("LEG-EU", "org-eu", "MSA", 1_500_000.0, 1, "IN_REVIEW", fin_ts),
+        ],
+    )
+    cur.executemany(
+        "INSERT INTO fact_silicon_benchmarks VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            ("SIL-1", "org-us", "Gen3-MixedSignal", 42.5, "simulated", fin_ts),
+            ("SIL-2", "org-us", "Gen2-MixedSignal", 28.0, "simulated", fin_ts),
+        ],
+    )
+
     conn.commit()
     return conn

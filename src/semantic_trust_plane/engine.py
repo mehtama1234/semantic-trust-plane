@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .authority import check_authority_and_boundaries, check_freshness_sla
+from .backends import SQLiteWarehouseBackend, WarehouseBackend
 from .ledger import ReceiptLedger
 from .models import (
     AttestationCheck,
@@ -24,11 +25,16 @@ class SemanticTrustEngine:
     def __init__(
         self,
         repo_root: Path,
-        warehouse_conn: sqlite3.Connection,
+        warehouse_conn: sqlite3.Connection | WarehouseBackend,
         ledger: ReceiptLedger | None = None,
     ) -> None:
         self.repo_root = repo_root.resolve()
-        self.conn = warehouse_conn
+        if isinstance(warehouse_conn, sqlite3.Connection):
+            self.backend: WarehouseBackend = SQLiteWarehouseBackend(warehouse_conn)
+            self.conn: sqlite3.Connection | None = warehouse_conn
+        else:
+            self.backend = warehouse_conn
+            self.conn = None
         self.ledger = ledger if ledger is not None else ReceiptLedger()
 
     def load_catalog(self) -> dict[str, OKFConcept]:
@@ -159,9 +165,14 @@ class SemanticTrustEngine:
                 recommended_next_step="Use only dimensions declared in the attested Apache Ossie model.",
             )
 
-        # 5. Execute parameterized SQL against warehouse
-        cur = self.conn.execute(sql, params)
-        raw_rows = [dict(r) for r in cur.fetchall()]
+        # 5. Execute parameterized SQL against warehouse backend (SQLite or Postgres RLS)
+        allow_cross = request.principal.role == "executive" and request.principal.allow_cross_org
+        raw_rows = self.backend.execute_query(
+            sql,
+            params,
+            org_id=request.principal.org_id,
+            allow_cross_org=allow_cross,
+        )
 
         # 6. Freshness SLA check (calibrated abstention if stale or empty)
         latest_ts: str | None = None

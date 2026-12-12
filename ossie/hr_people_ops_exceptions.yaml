@@ -1,0 +1,29 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "hr_people_ops_exceptions"
+domain: "hr"
+owner: "vp-people@enterprise.local"
+base_table: "fact_hr_exceptions"
+freshness_column: "updated_at"
+
+dimensions:
+  department:
+    sql: "fact_hr_exceptions.department"
+    type: "string"
+  exception_type:
+    sql: "fact_hr_exceptions.exception_type"
+    type: "string"
+  org_id:
+    sql: "fact_hr_exceptions.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "open_hr_exceptions_only"
+    sql: "fact_hr_exceptions.status = 'OPEN'"
+
+metrics:
+  open_hr_exception_count:
+    description: "Count of open HR People Ops policy exception cases (aggregate only, zero PII)."
+    sql: "COUNT(fact_hr_exceptions.case_id)"
+    unit: "COUNT"

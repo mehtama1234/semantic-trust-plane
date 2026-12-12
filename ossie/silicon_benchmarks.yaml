@@ -1,0 +1,26 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "silicon_benchmarks"
+domain: "deep_tech"
+owner: "silicon-architect@enterprise.local"
+base_table: "fact_silicon_benchmarks"
+freshness_column: "updated_at"
+
+dimensions:
+  chip_gen:
+    sql: "fact_silicon_benchmarks.chip_gen"
+    type: "string"
+  org_id:
+    sql: "fact_silicon_benchmarks.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "simulated_pre_silicon_only"
+    sql: "fact_silicon_benchmarks.epistemic_class = 'simulated'"
+
+metrics:
+  simulated_tops_per_watt:
+    description: "Pre-silicon simulated TOPS/W (strictly simulated; never eligible_for_measured until P05 board bring-up)."
+    sql: "ROUND(AVG(fact_silicon_benchmarks.tops_per_watt), 2)"
+    unit: "TOPS/W"

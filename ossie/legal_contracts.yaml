@@ -1,0 +1,30 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "legal_contracts"
+domain: "legal"
+owner: "general-counsel@enterprise.local"
+base_table: "fact_legal_contracts"
+freshness_column: "updated_at"
+
+dimensions:
+  contract_type:
+    sql: "fact_legal_contracts.contract_type"
+    type: "string"
+  org_id:
+    sql: "fact_legal_contracts.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "in_review_contracts_only"
+    sql: "fact_legal_contracts.status = 'IN_REVIEW'"
+
+metrics:
+  in_review_liability_cap_usd:
+    description: "Total liability cap exposure across contracts currently in legal review."
+    sql: "ROUND(SUM(fact_legal_contracts.liability_cap_usd), 2)"
+    unit: "USD"
+  high_risk_redline_count:
+    description: "Count of contracts in legal review carrying high-risk redline clauses."
+    sql: "SUM(CASE WHEN fact_legal_contracts.has_redline_risk = 1 THEN 1 ELSE 0 END)"
+    unit: "COUNT"

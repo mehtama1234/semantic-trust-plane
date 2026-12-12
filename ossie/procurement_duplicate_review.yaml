@@ -1,0 +1,26 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "procurement_duplicate_review"
+domain: "procurement"
+owner: "ap-director@enterprise.local"
+base_table: "fact_ap_invoices"
+freshness_column: "updated_at"
+
+dimensions:
+  vendor_name:
+    sql: "fact_ap_invoices.vendor_name"
+    type: "string"
+  org_id:
+    sql: "fact_ap_invoices.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "pending_duplicate_flags_only"
+    sql: "fact_ap_invoices.is_duplicate_flag = 1 AND fact_ap_invoices.status = 'PENDING_REVIEW'"
+
+metrics:
+  duplicate_invoice_exposure_usd:
+    description: "Total USD value of pending AP invoices flagged as suspected duplicates."
+    sql: "ROUND(SUM(fact_ap_invoices.amount_usd), 2)"
+    unit: "USD"

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from semantic_trust_plane.api import create_app
 from semantic_trust_plane.attest import governed_attest_concept
+from semantic_trust_plane.backends import PostgresRLSWarehouseBackend
 from semantic_trust_plane.engine import SemanticTrustEngine
 from semantic_trust_plane.eval_gate import run_locked_eval_gate
 from semantic_trust_plane.ledger import ReceiptLedger
@@ -23,7 +24,7 @@ def test_all_okf_ossie_attestations_verified() -> None:
     conn = init_warehouse(":memory:")
     engine = SemanticTrustEngine(REPO_ROOT, conn)
     checks = engine.verify_all_attestations()
-    assert len(checks) == 3
+    assert len(checks) == 10
     assert all(c.verified for c in checks)
 
 
@@ -58,7 +59,7 @@ def test_fastapi_control_plane_endpoints() -> None:
     h = client.get("/health")
     assert h.status_code == 200
     assert h.json()["status"] == "ok"
-    assert h.json()["attestations_verified"] == 3
+    assert h.json()["attestations_verified"] == 10
 
     q = client.post(
         "/v1/query",
@@ -273,4 +274,51 @@ def test_epistemic_guard_and_dpo_override_export(tmp_path: Path) -> None:
     assert dpo.status_code == 200
     assert dpo.json()["count"] == 1
     assert dpo.json()["pairs"][0]["domain"] == "semantic_governance"
+
+
+def test_postgres_rls_backend_sets_local_org_id_and_silicon_epistemic_pack() -> None:
+    executed: list[tuple[str, tuple]] = []
+
+    class _FakeCursor:
+        description = [("simulated_tops_per_watt",), ("latest_updated_at",)]
+
+        def execute(self, sql: str, params=()) -> None:
+            executed.append((sql, tuple(params)))
+
+        def fetchall(self):
+            from datetime import datetime, timezone
+
+            return [(35.25, datetime.now(timezone.utc).isoformat())]
+
+        def close(self) -> None:
+            pass
+
+    class _FakePgConn:
+        def cursor(self) -> _FakeCursor:
+            return _FakeCursor()
+
+    pg_backend = PostgresRLSWarehouseBackend(_FakePgConn())
+    engine = SemanticTrustEngine(REPO_ROOT, pg_backend)
+    hw_eng = Principal(user_id="leo", role="hardware_engineer", org_id="org-us")
+
+    # 1. Valid simulated query executes BEGIN -> SET LOCAL app.org_id -> %s SQL -> COMMIT
+    ok = engine.execute(
+        QueryRequest(principal=hw_eng, concept_id="concept.silicon_simulated_efficiency")
+    )
+    assert ok.status == "VERIFIED"
+    assert ok.rows[0]["simulated_tops_per_watt"] == 35.25
+    assert executed[0][0] == "BEGIN"
+    assert executed[1] == ("SET LOCAL app.org_id = %s", ("org-us",))
+    assert "%s" in executed[2][0] and "?" not in executed[2][0]
+    assert executed[3][0] == "COMMIT"
+
+    # 2. Attempting to claim 'measured' on simulated silicon pack is DENIED fail-closed
+    denied = engine.execute(
+        QueryRequest(
+            principal=hw_eng,
+            concept_id="concept.silicon_simulated_efficiency",
+            requested_epistemic_label="measured",
+        )
+    )
+    assert denied.status == "DENIED"
 

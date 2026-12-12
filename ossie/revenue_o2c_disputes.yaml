@@ -1,0 +1,28 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "revenue_o2c_disputes"
+domain: "finance"
+owner: "o2c-controller@enterprise.local"
+base_table: "fact_o2c_disputes"
+freshness_column: "updated_at"
+
+dimensions:
+  customer_segment:
+    sql: "fact_o2c_disputes.customer_segment"
+    type: "string"
+  org_id:
+    sql: "fact_o2c_disputes.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "open_disputes_only"
+    sql: "fact_o2c_disputes.status = 'OPEN'"
+  - name: "exclude_test_disputes"
+    sql: "fact_o2c_disputes.is_test = 0"
+
+metrics:
+  open_dispute_exposure_usd:
+    description: "Total open non-test O2C dispute exposure in USD."
+    sql: "ROUND(SUM(fact_o2c_disputes.dispute_amount_usd), 2)"
+    unit: "USD"
