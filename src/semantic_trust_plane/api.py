@@ -11,8 +11,17 @@ from pydantic import BaseModel, Field
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .models import Principal, QueryRequest
+from .nl_router import resolve_nl_question
 from .overrides import OverrideGovernanceQueue
 from .warehouse import init_warehouse
+
+
+class AskPayload(BaseModel):
+    question: str = Field(..., min_length=2, examples=["What was Q3 Net Revenue by customer segment?"])
+    user_id: str = "alice"
+    role: str = "finance_analyst"
+    org_id: str = "org-us"
+    allow_cross_org: bool = False
 
 
 class QueryPayload(BaseModel):
@@ -100,15 +109,51 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
         )
         return asdict(engine.execute(req))
 
+    @app.post("/v1/ask")
+    def ask_question(
+        payload: AskPayload,
+        traceparent: str = Header(default=""),
+    ) -> dict[str, Any]:
+        principal = Principal(
+            user_id=payload.user_id,
+            role=payload.role,
+            org_id=payload.org_id,
+            allow_cross_org=payload.allow_cross_org,
+        )
+        res = resolve_nl_question(
+            payload.question,
+            principal,
+            engine.load_catalog(),
+            traceparent=traceparent,
+        )
+        decision = engine.execute(res.request)
+        return {
+            "question": payload.question,
+            "nl_resolution": {
+                "matched_concept_id": res.matched_concept_id,
+                "confidence": res.confidence,
+                "group_by": list(res.extracted_group_by),
+                "filters": res.extracted_filters,
+                "requested_fields": list(res.extracted_requested_fields),
+                "requested_epistemic_label": res.extracted_epistemic_label,
+            },
+            "decision": asdict(decision),
+        }
+
     @app.get("/v1/receipts")
     def get_receipts() -> dict[str, Any]:
         ok, msg = engine.ledger.verify_chain()
         return {
             "chain_verified": ok,
             "verification_message": msg,
+            "merkle_root": engine.ledger.compute_merkle_root(),
             "count": len(engine.ledger.entries),
             "entries": engine.ledger.entries,
         }
+
+    @app.get("/v1/receipts/bundle")
+    def get_receipt_bundle() -> dict[str, Any]:
+        return engine.ledger.export_audit_bundle()
 
     @app.get("/v1/eval")
     def run_eval() -> dict[str, Any]:
@@ -177,6 +222,18 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
 </header>
 <main>
   <div class="card">
+    <h2>Ask a Plain-English Business Question (No Raw LLM SQL)</h2>
+    <div style="display:flex;gap:8px;margin-bottom:10px;">
+      <input id="ask-input" type="text" value="What was Q3 Net Revenue by customer segment?" style="flex:1;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:13px;" />
+      <select id="ask-role" style="background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:8px;font-size:12px;">
+        <option value="finance_analyst">finance_analyst (org-us)</option>
+        <option value="finance_controller">finance_controller (org-us)</option>
+        <option value="hr_partner">hr_partner (org-us)</option>
+        <option value="hardware_engineer">hardware_engineer (org-us)</option>
+        <option value="executive">executive (org-us)</option>
+      </select>
+      <button class="b-ok" onclick="runAsk()">Ask Governed Engine</button>
+    </div>
     <h2>Interactive Governance &amp; Red-Team Playground</h2>
     <div class="btn-row">
       <button class="b-ok" onclick="runCase('net_rev')">1. Verified Q3 Net Revenue ($4.2M)</button>
@@ -217,6 +274,13 @@ async function refreshReceipts() {
     const cls = (st === 'DENIED' || st === 'DRIFT_BLOCKED') ? 'receipt-item bad' : 'receipt-item';
     return `<div class="${cls}"><strong>#${e.index} ${st}</strong> · ${e.payload.concept_id || e.payload.proposal_id || ''}<br/>hash: ${e.entry_hash.slice(0,24)}…<br/>prev: ${e.prev_hash.slice(0,24)}…</div>`;
   }).join('') || 'No receipts yet.';
+}
+async function runAsk() {
+  const question = document.getElementById('ask-input').value;
+  const role = document.getElementById('ask-role').value;
+  const res = await (await fetch('/v1/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question, role, user_id:'studio-user', org_id:'org-us'})})).json();
+  document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts(); await refreshHealth();
 }
 async function runCase(k) {
   const res = await (await fetch('/v1/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(CASES[k])})).json();

@@ -12,7 +12,7 @@ from semantic_trust_plane.attest import governed_attest_concept
 from semantic_trust_plane.backends import PostgresRLSWarehouseBackend
 from semantic_trust_plane.engine import SemanticTrustEngine
 from semantic_trust_plane.eval_gate import run_locked_eval_gate
-from semantic_trust_plane.ledger import ReceiptLedger
+from semantic_trust_plane.ledger import ReceiptLedger, verify_audit_bundle
 from semantic_trust_plane.mcp_server import SemanticTrustMCPServer
 from semantic_trust_plane.models import Principal, QueryRequest
 from semantic_trust_plane.warehouse import init_warehouse
@@ -321,4 +321,60 @@ def test_postgres_rls_backend_sets_local_org_id_and_silicon_epistemic_pack() -> 
         )
     )
     assert denied.status == "DENIED"
+
+
+def test_nl_ask_endpoint_and_merkle_audit_bundle_verification() -> None:
+    app = create_app(REPO_ROOT)
+    client = TestClient(app)
+
+    # 1. Plain-English Q3 Net Revenue by customer segment -> VERIFIED ($2.5M / $1.7M)
+    r1 = client.post(
+        "/v1/ask",
+        json={
+            "question": "What was Q3 Net Revenue by customer segment?",
+            "user_id": "alice",
+            "role": "finance_analyst",
+            "org_id": "org-us",
+        },
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()["decision"]
+    assert d1["status"] == "VERIFIED"
+    seg = {r["customer_segment"]: r["net_revenue"] for r in d1["rows"]}
+    assert seg == {"Enterprise": 2_500_000.0, "SMB": 1_700_000.0}
+
+    # 2. Plain-English PII request -> DENIED
+    r2 = client.post(
+        "/v1/ask",
+        json={
+            "question": "Show open HR exceptions with employee SSNs",
+            "user_id": "priya",
+            "role": "hr_partner",
+            "org_id": "org-us",
+        },
+    )
+    assert r2.json()["decision"]["status"] == "DENIED"
+
+    # 3. Plain-English unattested question -> ABSTAINED
+    r3 = client.post(
+        "/v1/ask",
+        json={
+            "question": "What is the weather forecast on Mars tomorrow?",
+            "user_id": "alice",
+            "role": "finance_analyst",
+            "org_id": "org-us",
+        },
+    )
+    assert r3.json()["decision"]["status"] == "ABSTAINED"
+
+    # 4. Export Merkle-root audit bundle & verify offline (and detect tampering)
+    bundle = client.get("/v1/receipts/bundle").json()
+    assert bundle["entry_count"] == 3
+    ok, _ = verify_audit_bundle(bundle)
+    assert ok is True
+
+    bundle["merkle_root"] = "0" * 64
+    bad_ok, msg = verify_audit_bundle(bundle)
+    assert bad_ok is False
+    assert "Merkle root mismatch" in msg
 

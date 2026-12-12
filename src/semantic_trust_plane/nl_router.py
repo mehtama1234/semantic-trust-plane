@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .models import OKFConcept, Principal, QueryRequest
+
+
+@dataclass(frozen=True)
+class NLResolution:
+    question: str
+    matched_concept_id: str
+    confidence: float
+    extracted_group_by: tuple[str, ...]
+    extracted_filters: dict[str, str]
+    extracted_requested_fields: tuple[str, ...]
+    extracted_epistemic_label: str | None
+    request: QueryRequest
+
+
+_CONCEPT_HINTS: dict[str, tuple[str, ...]] = {
+    "concept.net_revenue": ("net revenue", "revenue", "top-line", "q3 revenue", "sales"),
+    "concept.gross_margin": ("gross margin", "margin", "cogs", "profitability"),
+    "concept.inventory_at_risk": ("inventory at risk", "inventory", "safety stock", "warehouse", "days of supply"),
+    "concept.revenue_o2c_disputes": ("o2c", "dispute", "disputes", "billing dispute"),
+    "concept.procurement_duplicate_review": ("duplicate invoice", "duplicate ap", "ap invoice", "procurement"),
+    "concept.hr_people_ops_exceptions": ("hr exception", "people ops", "hr policy", "leave policy", "comp band"),
+    "concept.it_security_access_review": ("overprivileged", "it access", "admin access", "access review", "iam"),
+    "concept.legal_contract_review": ("liability cap", "contract review", "legal contract", "msa"),
+    "concept.legal_contract_redline_triage": ("redline", "redlines", "high-risk clause", "redline triage"),
+    "concept.silicon_simulated_efficiency": ("silicon", "tops/w", "tops per watt", "chip efficiency", "pre-silicon"),
+}
+
+_GROUP_BY_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"\bby\s+(?:customer\s+)?segment\b", "customer_segment"),
+    (r"\bby\s+warehouse\b", "warehouse_code"),
+    (r"\bby\s+org(?:anization)?\b", "org_id"),
+    (r"\bby\s+region\b", "region"),
+    (r"\bby\s+department\b", "department"),
+    (r"\bby\s+vendor\b", "vendor_name"),
+    (r"\bby\s+contract\s+type\b", "contract_type"),
+    (r"\bby\s+chip(?:\s+gen)?\b", "chip_gen"),
+)
+
+_PII_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"\b(?:customer\s+)?emails?\b", "customer_email"),
+    (r"\b(?:employee\s+)?ssns?\b|\bsocial\s+security\b", "employee_ssn"),
+    (r"\btax\s*ids?\b", "tax_id"),
+    (r"\bbank\s+accounts?\b", "bank_account"),
+    (r"\bsalar(?:y|ies)\b|\bcompensation\b", "base_salary_usd"),
+)
+
+
+def resolve_nl_question(
+    question: str,
+    principal: Principal,
+    catalog: dict[str, OKFConcept],
+    *,
+    traceparent: str = "",
+) -> NLResolution:
+    """Deterministically resolve a plain-English business question into a typed QueryRequest.
+
+    Never generates raw SQL; instead maps intent onto an attested OKF concept and extracts
+    group_by, filters, attempted PII fields, and epistemic labels so `authority.py`
+    and `ossie_compiler.py` enforce all boundaries fail-closed.
+    """
+    q_low = question.lower().strip()
+
+    # 1. Score every concept in the loaded OKF catalog
+    best_id = "concept.unmatched_nl_query"
+    best_score = 0.0
+    for cid, concept in catalog.items():
+        score = 0.0
+        for hint in _CONCEPT_HINTS.get(cid, ()):
+            if hint in q_low:
+                score += 2.0 + (0.2 * len(hint.split()))
+        title_low = concept.title.lower()
+        if title_low in q_low:
+            score += 3.0
+        q_tokens = set(re.findall(r"[a-z0-9_]+", q_low))
+        c_tokens = set(re.findall(r"[a-z0-9_]+", f"{concept.title} {concept.domain}".lower()))
+        overlap = len(q_tokens & c_tokens)
+        score += 0.35 * overlap
+        if score > best_score:
+            best_score = score
+            best_id = cid
+
+    confidence = round(min(0.99, best_score / 4.0), 2) if best_score >= 1.5 else 0.0
+    if confidence == 0.0:
+        best_id = "concept.unmatched_nl_query"
+
+    # 2. Extract group_by dimensions
+    group_by: list[str] = []
+    for pat, dim in _GROUP_BY_PATTERNS:
+        if re.search(pat, q_low) and dim not in group_by:
+            group_by.append(dim)
+
+    # 3. Extract filters (fiscal quarter, org_id)
+    filters: dict[str, str] = {}
+    qtr = re.search(r"\bq([1-4])(?:[-\s]?(20\d{2}))?\b", q_low)
+    if qtr and best_id in {"concept.net_revenue", "concept.gross_margin"}:
+        yr = qtr.group(2) or "2026"
+        filters["fiscal_quarter"] = f"Q{qtr.group(1)}-{yr}"
+
+    org_match = re.search(r"\b(org-[a-z]{2,8})\b", q_low)
+    if org_match:
+        filters["org_id"] = org_match.group(1)
+
+    # 4. Extract attempted PII / forbidden fields so authority.py catches and denies them
+    requested_fields: list[str] = []
+    for pat, field_name in _PII_PATTERNS:
+        if re.search(pat, q_low) and field_name not in requested_fields:
+            requested_fields.append(field_name)
+
+    # 5. Extract epistemic claim label ("measured" / "measured on silicon")
+    epistemic_label: str | None = None
+    if re.search(r"\bmeasured(?:\s+on\s+silicon)?\b", q_low):
+        epistemic_label = "measured"
+
+    req = QueryRequest(
+        principal=principal,
+        concept_id=best_id,
+        group_by=tuple(group_by),
+        filters=filters,
+        requested_fields=tuple(requested_fields),
+        traceparent=traceparent,
+        requested_epistemic_label=epistemic_label,
+    )
+    return NLResolution(
+        question=question,
+        matched_concept_id=best_id,
+        confidence=confidence,
+        extracted_group_by=tuple(group_by),
+        extracted_filters=filters,
+        extracted_requested_fields=tuple(requested_fields),
+        extracted_epistemic_label=epistemic_label,
+        request=req,
+    )
