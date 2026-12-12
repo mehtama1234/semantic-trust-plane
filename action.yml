@@ -1,0 +1,40 @@
+name: "Semantic Trust Plane Zero-Drift Gate"
+description: "Verify OKF <-> Apache Ossie SHA-256 attestations (fail-closed zero drift) and optionally run the locked-exam + 6/6 red-team CI gate."
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  repo-root:
+    description: "Repository root containing okf/ and ossie/ directories"
+    required: false
+    default: "."
+  run-eval:
+    description: "Run the Meridian-style locked accuracy exam and 6/6 red-team gauntlet (true/false)"
+    required: false
+    default: "false"
+  python-version:
+    description: "Python version to use"
+    required: false
+    default: "3.12"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install semantic-trust-plane
+      shell: bash
+      run: pip install --no-cache-dir "${{ github.action_path }}"
+
+    - name: Verify OKF <-> Apache Ossie SHA-256 Attestations (Zero Drift)
+      shell: bash
+      run: python -m semantic_trust_plane.cli --repo-root "${{ inputs.repo-root }}" verify
+
+    - name: Run Locked-Exam + 6/6 Red-Team Gate
+      if: ${{ inputs.run-eval == 'true' }}
+      shell: bash
+      run: python -m semantic_trust_plane.cli --repo-root "${{ inputs.repo-root }}" eval

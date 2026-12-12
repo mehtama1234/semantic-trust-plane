@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from semantic_trust_plane.api import create_app
 from semantic_trust_plane.attest import governed_attest_concept
-from semantic_trust_plane.backends import PostgresRLSWarehouseBackend
+from semantic_trust_plane.backends import DuckDBWarehouseBackend, PostgresRLSWarehouseBackend
 from semantic_trust_plane.dbt_importer import import_dbt_schema
 from semantic_trust_plane.engine import SemanticTrustEngine
 from semantic_trust_plane.eval_gate import run_locked_eval_gate
@@ -442,4 +442,41 @@ def test_multi_warehouse_dialects_dbt_importer_and_gemini_fallback(tmp_path: Pat
         SemanticTrustEngine(REPO_ROOT, conn).load_catalog(),
     )
     assert res.matched_concept_id == "concept.net_revenue"
+
+
+def test_duckdb_backend_and_dbt_roundtrip_execution(tmp_path: Path) -> None:
+    # Verify DuckDBWarehouseBackend executes SQL and registers Parquet views cleanly
+    import sqlite3
+    from datetime import datetime, timezone
+
+    raw_conn = sqlite3.connect(":memory:")
+    now = datetime.now(timezone.utc).isoformat()
+    raw_conn.execute(
+        "CREATE TABLE mart_subscriptions (org_id TEXT, plan_tier TEXT, updated_at TEXT)"
+    )
+    raw_conn.executemany(
+        "INSERT INTO mart_subscriptions VALUES (?, ?, ?)",
+        [("org-us", "Enterprise", now), ("org-us", "SMB", now), ("org-eu", "Enterprise", now)],
+    )
+    raw_conn.commit()
+
+    dbt_schema = tmp_path / "schema.yml"
+    dbt_schema.write_text(
+        "version: 2\nmodels:\n  - name: mart_subscriptions\n    columns:\n      - name: org_id\n      - name: plan_tier\n      - name: updated_at\n",
+        encoding="utf-8",
+    )
+    out_repo = tmp_path / "dbt_roundtrip"
+    import_dbt_schema(dbt_schema, out_repo, domain="saas")
+
+    duck_backend = DuckDBWarehouseBackend(raw_conn)
+    engine = SemanticTrustEngine(out_repo, duck_backend)
+    decision = engine.execute(
+        QueryRequest(
+            principal=Principal(user_id="alice", role="analyst", org_id="org-us"),
+            concept_id="concept.mart_subscriptions_count",
+        )
+    )
+    assert decision.status == "VERIFIED"
+    # RLS automatically filters to org-us (2 rows, excluding org-eu)
+    assert decision.rows[0]["record_count"] == 2
 

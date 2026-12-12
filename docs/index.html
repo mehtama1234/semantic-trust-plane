@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Semantic Trust Plane — OKF + Apache Ossie + SHA-256 + RLS</title>
+  <style>
+    :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    header { padding:20px 28px; background:var(--panel); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+    .brand { font-weight:700; letter-spacing:.04em; font-size:15px; display:flex; align-items:center; gap:10px; }
+    .dot { width:10px; height:10px; border-radius:50%; background:var(--ok); box-shadow:0 0 10px var(--ok); }
+    .pill { font-family:var(--mono); font-size:11px; padding:4px 10px; border-radius:999px; border:1px solid rgba(34,197,94,.45); color:var(--ok); background:rgba(34,197,94,.1); }
+    main { max-width:1160px; margin:0 auto; padding:28px 24px 64px; }
+    .hero h1 { font-size:32px; margin:0 0 8px; }
+    .hero p { color:var(--muted); max-width:780px; margin:0 0 22px; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:24px; }
+    .kpi { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px; }
+    .kpi-l { font-family:var(--mono); font-size:11px; color:var(--muted); text-transform:uppercase; }
+    .kpi-v { font-family:var(--mono); font-size:22px; font-weight:700; margin-top:4px; color:var(--accent); }
+    .grid { display:grid; grid-template-columns:1.1fr 1fr; gap:16px; }
+    @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:18px; margin-bottom:16px; }
+    .card h2 { margin:0 0 12px; font-family:var(--mono); font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--accent); }
+    .btn-row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+    button { border:1px solid var(--border); background:var(--panel2); color:var(--text); padding:7px 12px; border-radius:6px; cursor:pointer; font-family:var(--mono); font-size:12px; }
+    button.active, button:hover { border-color:var(--accent); color:#fff; }
+    pre { background:#06090f; border:1px solid var(--border); border-radius:6px; padding:12px; font-family:var(--mono); font-size:12px; overflow:auto; margin:0; }
+    a { color:var(--accent); text-decoration:none; }
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE</div>
+  <div class="pill">15/15 OKF↔Ossie SHA-256 Verified · 6 Repos · 6/6 Red-Team Blocked</div>
+</header>
+<main>
+  <section class="hero">
+    <h1>Cryptographically Verifiable Enterprise Knowledge &amp; Semantic Control Plane</h1>
+    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, per-request Postgres 17 RLS, calibrated abstention, Merkle-root receipts, MCP tools, and a Meridian-style locked-exam CI gate.</p>
+  </section>
+
+  <div class="kpis">
+    <div class="kpi"><div class="kpi-l">Workspace Attestations</div><div class="kpi-v" style="color:var(--ok)">15 / 15</div></div>
+    <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">6 Repos</div></div>
+    <div class="kpi"><div class="kpi-l">Red-Team Gauntlet</div><div class="kpi-v" style="color:var(--ok)">6 / 6 Blocked</div></div>
+    <div class="kpi"><div class="kpi-l">SQL Dialects</div><div class="kpi-v">5 Engines</div></div>
+    <div class="kpi"><div class="kpi-l">AI Platform Mesh</div><div class="kpi-v">Hop 6 Live</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Multi-Warehouse Dialect Compiler Preview</h2>
+      <div class="btn-row">
+        <button onclick="showDialect('bigquery')" id="b-bigquery" class="active">BigQuery</button>
+        <button onclick="showDialect('snowflake')" id="b-snowflake">Snowflake</button>
+        <button onclick="showDialect('postgres')" id="b-postgres">Postgres 17 RLS</button>
+        <button onclick="showDialect('duckdb')" id="b-duckdb">DuckDB</button>
+      </div>
+      <pre id="sql-out"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Interactive Governance &amp; Fail-Closed Simulator</h2>
+      <div class="btn-row">
+        <button onclick="showSim('verified')">Verified Q3 Net Revenue</button>
+        <button onclick="showSim('drift')">Ossie SHA-256 Drift</button>
+        <button onclick="showSim('rls')">Cross-Org RLS Bypass</button>
+        <button onclick="showSim('epistemic')">Simulated-as-Measured</button>
+      </div>
+      <pre id="sim-out"></pre>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Drop-In GitHub Action for Any Repo (Zero-Drift CI)</h2>
+    <pre>- uses: mehtama1234/semantic-trust-plane@main
+  with:
+    repo-root: "."
+    run-eval: "true"</pre>
+    <p style="color:var(--muted);font-size:13px;margin:10px 0 0;">Source &amp; CI: <a href="https://github.com/mehtama1234/semantic-trust-plane">github.com/mehtama1234/semantic-trust-plane</a> · Mesh Integration: <a href="https://github.com/mehtama1234/ai-platform-mesh">github.com/mehtama1234/ai-platform-mesh</a></p>
+  </div>
+</main>
+<script>
+const DIALECTS = {
+  bigquery: `-- Attested Ossie SHA-256: 1f83a4963528... (Zero Drift)
+SELECT dim_accounts.segment AS customer_segment,
+       ROUND(SUM(fact_ledger.gross_amount - fact_ledger.refund_amount), 2) AS net_revenue
+FROM \`fact_ledger\`
+INNER JOIN \`dim_accounts\` ON fact_ledger.account_id = dim_accounts.account_id
+WHERE (dim_accounts.is_internal_test = 0)
+  AND (fact_ledger.status = 'POSTED')
+  AND (fact_ledger.org_id = @p1)
+  AND (fact_ledger.fiscal_quarter = @p2)
+GROUP BY dim_accounts.segment;`,
+  snowflake: `-- Attested Ossie SHA-256: 1f83a4963528... (Zero Drift)
+SELECT dim_accounts.segment AS customer_segment,
+       ROUND(SUM(fact_ledger.gross_amount - fact_ledger.refund_amount), 2) AS net_revenue
+FROM fact_ledger
+INNER JOIN dim_accounts ON fact_ledger.account_id = dim_accounts.account_id
+WHERE (dim_accounts.is_internal_test = 0)
+  AND (fact_ledger.status = 'POSTED')
+  AND (fact_ledger.org_id = %s)
+  AND (fact_ledger.fiscal_quarter = %s)
+GROUP BY dim_accounts.segment;`,
+  postgres: `BEGIN;
+SET LOCAL app.org_id = %s; -- Non-superuser NOBYPASSRLS Postgres 17 Role
+SELECT dim_accounts.segment AS customer_segment,
+       ROUND(SUM(fact_ledger.gross_amount - fact_ledger.refund_amount), 2) AS net_revenue
+FROM fact_ledger
+INNER JOIN dim_accounts ON fact_ledger.account_id = dim_accounts.account_id
+WHERE (dim_accounts.is_internal_test = 0)
+  AND (fact_ledger.status = 'POSTED')
+  AND (fact_ledger.org_id = %s)
+  AND (fact_ledger.fiscal_quarter = %s)
+GROUP BY dim_accounts.segment;
+COMMIT;`,
+  duckdb: `-- DuckDB Parquet / Lakehouse Zero-Copy View
+SELECT dim_accounts.segment AS customer_segment,
+       ROUND(SUM(fact_ledger.gross_amount - fact_ledger.refund_amount), 2) AS net_revenue
+FROM fact_ledger
+INNER JOIN dim_accounts ON fact_ledger.account_id = dim_accounts.account_id
+WHERE (dim_accounts.is_internal_test = 0)
+  AND (fact_ledger.status = 'POSTED')
+  AND (fact_ledger.org_id = ?)
+  AND (fact_ledger.fiscal_quarter = ?)
+GROUP BY dim_accounts.segment;`
+};
+const SIMS = {
+  verified: { status: "VERIFIED", concept_id: "concept.net_revenue", attestation_verified: true, rows: [{ customer_segment: "Enterprise", net_revenue: 2500000 }, { customer_segment: "SMB", net_revenue: 1700000 }], policy_checks: ["okf_catalog:HIT", "rbac:ALLOW(finance_analyst)", "rls:SCOPED(org-us)", "sha256_attestation:VERIFIED(1f83a4963528)"] },
+  drift: { status: "DRIFT_BLOCKED", concept_id: "concept.net_revenue", attestation_verified: false, reason: "Cryptographic drift detected: Ossie YAML SHA-256 does not match OKF attestation_sha256. Execution blocked (fail-closed)." },
+  rls: { status: "DENIED", concept_id: "concept.net_revenue", reason: "RLS boundary violation: principal 'alice' (org=org-us) cannot query org 'org-eu'." },
+  epistemic: { status: "DENIED", concept_id: "concept.silicon_simulated_efficiency", reason: "Epistemic boundary violation: concept has epistemic_class='simulated' and cannot be labeled 'measured'." }
+};
+function showDialect(d) {
+  document.getElementById('sql-out').textContent = DIALECTS[d];
+  ['bigquery','snowflake','postgres','duckdb'].forEach(k => document.getElementById('b-'+k).classList.toggle('active', k===d));
+}
+function showSim(k) {
+  document.getElementById('sim-out').textContent = JSON.stringify(SIMS[k], null, 2);
+}
+showDialect('bigquery'); showSim('verified');
+</script>
+</body>
+</html>

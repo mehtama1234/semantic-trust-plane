@@ -90,3 +90,29 @@ class PostgresRLSWarehouseBackend:
             raise
         finally:
             cur.close()
+
+
+class DuckDBWarehouseBackend:
+    """DuckDB lakehouse backend supporting zero-copy Parquet/CSV views and `?` parameters."""
+
+    dialect = "duckdb"
+
+    def __init__(self, conn: Any) -> None:
+        self.conn = conn
+
+    def register_parquet_view(self, view_name: str, parquet_glob: str) -> None:
+        self.conn.execute(
+            f"CREATE OR REPLACE VIEW {view_name} AS SELECT * FROM read_parquet('{parquet_glob}')"
+        )
+
+    def execute_query(
+        self,
+        sql: str,
+        params: Sequence[Any],
+        *,
+        org_id: str | None = None,
+        allow_cross_org: bool = False,
+    ) -> list[dict[str, Any]]:
+        cur = self.conn.execute(sql, list(params))
+        cols = [desc[0] for desc in (cur.description or [])]
+        return [dict(zip(cols, row)) if not isinstance(row, dict) else dict(row) for row in cur.fetchall()]
