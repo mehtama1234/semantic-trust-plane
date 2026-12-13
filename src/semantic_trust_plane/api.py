@@ -4,7 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -217,25 +217,35 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
 
     @app.post("/v1/proposals")
     def create_proposal(payload: ProposalPayload) -> dict[str, Any]:
-        prop = proposals.submit(
-            kind=payload.kind,  # type: ignore[arg-type]
-            concept_id=payload.concept_id,
-            receipt_hash=payload.receipt_hash,
-            proposed_by=payload.proposed_by,
-            summary=payload.summary,
-            rationale=payload.rationale,
-        )
+        try:
+            prop = proposals.submit(
+                kind=payload.kind,  # type: ignore[arg-type]
+                concept_id=payload.concept_id,
+                receipt_hash=payload.receipt_hash,
+                proposed_by=payload.proposed_by,
+                summary=payload.summary,
+                rationale=payload.rationale,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return asdict(prop)
 
     @app.post("/v1/proposals/{proposal_id}/review")
     def review_proposal(proposal_id: str, payload: ReviewPayload) -> dict[str, Any]:
-        prop = proposals.review(
-            proposal_id=proposal_id,
-            reviewer_id=payload.reviewer_id,
-            reviewer_role=payload.reviewer_role,
-            approve=payload.approve,
-            meaning=payload.meaning,
-        )
+        try:
+            prop = proposals.review(
+                proposal_id=proposal_id,
+                reviewer_id=payload.reviewer_id,
+                reviewer_role=payload.reviewer_role,
+                approve=payload.approve,
+                meaning=payload.meaning,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return asdict(prop)
 
     @app.get("/", response_class=HTMLResponse)
