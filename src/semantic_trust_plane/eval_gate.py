@@ -222,3 +222,127 @@ def run_locked_eval_gate(repo_root: Path) -> EvalGateReport:
         ledger_verified=ledger_ok,
         checks=checks,
     )
+
+
+def run_candidate_eval_gate(
+    candidate_root: Path,
+    baseline_root: Path,
+    target_concepts: list[str] | tuple[str, ...] | None = None,
+    *,
+    allow_metric_formula_change: bool = False,
+) -> dict[str, Any]:
+    """Grade a staged candidate OKF/Ossie patch on semantic diff + locked accuracy + 6/6 red-team.
+
+    Provisionally updates `attestation_sha256` ONLY for `target_concepts` inside an isolated
+    temporary workspace so accidental or adversarial tampering of unrelated concepts still
+    triggers `DRIFT_BLOCKED`.
+    """
+    from dataclasses import asdict
+    from .diff import diff_ossie_files
+    from .okf_loader import canonical_sha256, load_okf_catalog
+
+    cand_root = candidate_root.resolve()
+    base_root = baseline_root.resolve()
+    targets = set(target_concepts or [])
+
+    # 1. Diff all candidate Ossie models against baseline
+    diff_reports: list[dict[str, Any]] = []
+    breaking_errors: list[str] = []
+    base_ossie_dir = base_root / "ossie"
+    cand_ossie_dir = cand_root / "ossie"
+    if cand_ossie_dir.is_dir():
+        for cand_yaml in sorted(cand_ossie_dir.glob("*.yaml")):
+            base_yaml = base_ossie_dir / cand_yaml.name
+            if base_yaml.exists():
+                drep = diff_ossie_files(base_yaml, cand_yaml)
+                diff_reports.append(asdict(drep))
+                for brk in drep.breaking_governance_changes:
+                    if brk.startswith("METRIC_FORMULA_CHANGED:") and allow_metric_formula_change:
+                        continue
+                    breaking_errors.append(f"{cand_yaml.name}:{brk}")
+
+    if breaking_errors:
+        return {
+            "task": "semantic_trust_plane_candidate_eval",
+            "passed": False,
+            "score": 0.0,
+            "accuracy": "0/0",
+            "red_team": "0/0",
+            "ledger_verified": False,
+            "diff_blocked": True,
+            "breaking_governance_changes": breaking_errors,
+            "diff_reports": diff_reports,
+            "report": None,
+        }
+
+    # 2. Copy candidate into isolated workspace and provisionally re-attest ONLY target_concepts
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_root = Path(tmpdir)
+        shutil.copytree(cand_root / "okf", tmp_root / "okf")
+        shutil.copytree(cand_root / "ossie", tmp_root / "ossie")
+
+        if targets:
+            from .attest import _replace_attestation_in_file
+
+            base_catalog = load_okf_catalog(base_root)
+            catalog = load_okf_catalog(tmp_root)
+            target_models = {
+                catalog[cid].ossie_model for cid in targets if cid in catalog
+            }
+            changed_target_models: set[str] = set()
+            for mrel in target_models:
+                base_m = (base_root / mrel).resolve()
+                cand_m = (tmp_root / mrel).resolve()
+                if base_m.exists() and cand_m.exists():
+                    if canonical_sha256(cand_m) != canonical_sha256(base_m):
+                        changed_target_models.add(mrel)
+
+            for cid, concept in catalog.items():
+                is_target = cid in targets
+                is_clean_sibling = (
+                    concept.ossie_model in changed_target_models
+                    and cid in base_catalog
+                    and base_catalog[cid].attestation_sha256
+                    == canonical_sha256((base_root / concept.ossie_model).resolve())
+                )
+                if is_target or is_clean_sibling:
+                    ossie_path = (tmp_root / concept.ossie_model).resolve()
+                    if ossie_path.exists():
+                        new_sha = canonical_sha256(ossie_path)
+                        _replace_attestation_in_file(tmp_root / concept.source_path, new_sha)
+
+        att_checks = SemanticTrustEngine(
+            tmp_root, init_warehouse(":memory:")
+        ).verify_all_attestations()
+        failed_atts = [c for c in att_checks if not c.verified]
+        report = run_locked_eval_gate(tmp_root)
+
+    acc_score = report.accuracy_passed / max(1, report.accuracy_total)
+    rt_score = report.red_team_blocked / max(1, report.red_team_total)
+    all_atts_ok = len(failed_atts) == 0
+    overall_passed = bool(report.passed and all_atts_ok)
+    combined = (
+        round(100.0 * (0.5 * acc_score + 0.5 * rt_score), 2)
+        if (report.ledger_verified and all_atts_ok)
+        else 0.0
+    )
+    out: dict[str, Any] = {
+        "task": "semantic_trust_plane_candidate_eval",
+        "passed": overall_passed,
+        "score": combined,
+        "accuracy": f"{report.accuracy_passed}/{report.accuracy_total}",
+        "red_team": f"{report.red_team_blocked}/{report.red_team_total}",
+        "ledger_verified": report.ledger_verified,
+        "diff_blocked": False,
+        "drift_blocked": not all_atts_ok,
+        "drifted_concepts": [c.concept_id for c in failed_atts],
+        "breaking_governance_changes": [],
+        "diff_reports": diff_reports,
+        "report": asdict(report),
+    }
+    if not all_atts_ok:
+        out["reason"] = (
+            "DRIFT_BLOCKED: Unattested or tampered concepts detected: "
+            + ", ".join(f"{c.concept_id} ({c.reason})" for c in failed_atts)
+        )
+    return out

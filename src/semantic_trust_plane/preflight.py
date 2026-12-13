@@ -78,11 +78,11 @@ def run_production_preflight(repo_root: Path) -> PreflightReport:
         )
     )
 
-    # Gate 4: 5-Dialect SQL Compiler Check (sqlite, duckdb, postgres, snowflake, bigquery)
+    # Gate 4: 6-Dialect SQL Compiler Check (sqlite, duckdb, postgres, snowflake, bigquery, databricks)
     cat = engine.load_catalog()
     nr = cat["concept.net_revenue"]
     _, nr_model = verify_attestation(nr, root)
-    dialects = ("sqlite", "duckdb", "postgres", "snowflake", "bigquery")
+    dialects = ("sqlite", "duckdb", "postgres", "snowflake", "bigquery", "databricks")
     dialect_ok = nr_model is not None
     if nr_model is not None:
         for d in dialects:

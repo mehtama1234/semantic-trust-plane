@@ -1,26 +1,45 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import sys
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
+from .action_contracts import ActionContractManager
 from .attest import governed_attest_concept
 from .dbt_importer import import_dbt_schema
 from .diff import diff_ossie_files
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
+from .federated import FederatedTrustEngine
 from .graph import build_lineage_graph
+from .ledger import ReceiptLedger, verify_audit_bundle
 from .mcp_server import SemanticTrustMCPServer
-from .models import Principal, QueryRequest
+from .models import FederatedQueryRequest, FederatedSubQuery, Principal, QueryRequest
 from .nl_router import resolve_nl_question
+from .okf_loader import load_okf_catalog
+from .ossie_compiler import load_ossie_model
 from .preflight import run_production_preflight
+from .self_healing import SelfHealingOrchestrator
+from .universal_adapters import export_adapter, import_adapter
 from .warehouse import init_warehouse
 
 
 def _default_repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
+
+
+def _resolve_cli_dbs(repo_root: Path, state_db: Path | None, receipt_db: Path | None) -> tuple[Path, Path]:
+    repo_tag = hashlib.sha256(str(repo_root.resolve()).encode("utf-8")).hexdigest()[:12]
+    env_state = os.getenv("SEMANTIC_ACTION_DB")
+    env_receipt = os.getenv("SEMANTIC_RECEIPT_DB")
+    resolved_state = state_db or (Path(env_state) if env_state else Path(tempfile.gettempdir()) / f"stp_cli_actions_{repo_tag}.db")
+    resolved_receipt = receipt_db or (Path(env_receipt) if env_receipt else resolved_state.with_suffix(".ledger.db"))
+    return resolved_state, resolved_receipt
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -41,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--cross-org", action="store_true")
     q.add_argument("--group-by", nargs="*", default=[])
     q.add_argument("--filter", action="append", default=[], help="key=value filter")
+    q.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger path")
 
     sub.add_parser("eval", help="Run Meridian-style locked accuracy exam + 6/6 red-team gauntlet")
 
@@ -75,6 +95,87 @@ def main(argv: list[str] | None = None) -> int:
     srv = sub.add_parser("serve", help="Run FastAPI control plane & Signal-Desk UI")
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=8090)
+
+    fed = sub.add_parser("federate", help="Execute a cross-domain federated query across multiple warehouses under one Merkle receipt")
+    fed.add_argument("--concepts", nargs="+", required=True, help="Two or more OKF concept IDs")
+    fed.add_argument("--dialects", nargs="+", default=["sqlite"], help="Warehouse dialects matching concepts (or single dialect)")
+    fed.add_argument("--join-keys", nargs="+", default=["org_id"])
+    fed.add_argument("--join-type", default="INNER", choices=["INNER", "LEFT"])
+    fed.add_argument("--role", default="finance_analyst")
+    fed.add_argument("--org", default="org-us")
+    fed.add_argument("--user", default="cli-user")
+    fed.add_argument("--cross-org", action="store_true")
+    fed.add_argument("--group-by", nargs="*", default=[])
+    fed.add_argument("--filter", action="append", default=[], help="key=value filter")
+
+    ad = sub.add_parser("action-draft", help="Draft a governed external action contract with shadow dry-run diff")
+    ad.add_argument("--concept", required=True)
+    ad.add_argument("--action-type", required=True)
+    ad.add_argument("--target-system", required=True)
+    ad.add_argument("--target-resource-id", required=True)
+    ad.add_argument("--read-receipt-hash", default=None)
+    ad.add_argument("--proposed-changes", default="{}", help="JSON object of proposed target state changes")
+    ad.add_argument("--preconditions", default="[]", help="JSON list of precondition objects")
+    ad.add_argument("--required-quorum", type=int, default=2)
+    ad.add_argument("--required-roles", nargs="*", default=[])
+    ad.add_argument("--rationale", default="")
+    ad.add_argument("--role", default="supply_chain_ops")
+    ad.add_argument("--org", default="org-us")
+    ad.add_argument("--user", default="cli-user")
+    ad.add_argument("--cross-org", action="store_true")
+    ad.add_argument("--state-db", type=Path, default=None)
+    ad.add_argument("--receipt-db", type=Path, default=None)
+
+    asg = sub.add_parser("action-sign", help="Attach a dual HMAC + Ed25519 quorum signature to an action contract")
+    asg.add_argument("--contract-id", required=True)
+    asg.add_argument("--signer-id", required=True)
+    asg.add_argument("--signer-role", required=True)
+    asg.add_argument("--org", default="org-us")
+    asg.add_argument("--reject", action="store_true", help="Reject instead of approve")
+    asg.add_argument("--meaning", required=True)
+    asg.add_argument("--cross-org", action="store_true")
+    asg.add_argument("--state-db", type=Path, default=None)
+    asg.add_argument("--receipt-db", type=Path, default=None)
+
+    aex = sub.add_parser("action-execute", help="Execute a quorum-met governed action contract")
+    aex.add_argument("--contract-id", required=True)
+    aex.add_argument("--executed-by", default="cli-executor")
+    aex.add_argument("--state-db", type=Path, default=None)
+    aex.add_argument("--receipt-db", type=Path, default=None)
+
+    arb = sub.add_parser("action-rollback", help="Compensate and verify rollback of an executed action contract")
+    arb.add_argument("--contract-id", required=True)
+    arb.add_argument("--rollback-token", required=True)
+    arb.add_argument("--actor-id", required=True)
+    arb.add_argument("--actor-role", default="executive")
+    arb.add_argument("--reason", default="")
+    arb.add_argument("--state-db", type=Path, default=None)
+    arb.add_argument("--receipt-db", type=Path, default=None)
+
+    hl = sub.add_parser("heal", help="Run R3 closed-loop self-healing (hygiene -> stage -> diff -> meridian exam -> attest)")
+    hl.add_argument("--concept", action="append", default=[], help="Target OKF concept ID(s)")
+    hl.add_argument("--apply", action="store_true", help="Promote passing candidate patch to live OKF/Ossie and attest")
+    hl.add_argument("--override-file", type=Path, default=None, help="JSON file containing signed override records")
+    hl.add_argument("--diagnostic-file", type=Path, default=None, help="JSON file containing drift/abstention diagnostics")
+    hl.add_argument("--signing-secret", default="dev-local-hmac-key")
+    hl.add_argument("--allow-formula-change", action="store_true")
+
+    vb = sub.add_parser("verify-bundle", help="Verify an exported audit bundle (chain, Merkle root, Ed25519, Cosign, TEE)")
+    vb.add_argument("--bundle", type=Path, required=True, help="Path to audit bundle JSON")
+    vb.add_argument("--require-provenance", action="store_true")
+
+    ia = sub.add_parser("import-adapter", help="Import dbt-metricflow, lookml, cube, or snowflake-sv into OKF + Ossie")
+    ia.add_argument("--format", required=True, choices=["dbt-metricflow", "dbt_metricflow", "lookml", "cube", "snowflake-sv", "snowflake_sv"])
+    ia.add_argument("--input", type=Path, required=True)
+    ia.add_argument("--out-root", type=Path, default=_default_repo_root())
+    ia.add_argument("--domain", default="analytics")
+    ia.add_argument("--owner", default="data-platform@enterprise.local")
+
+    ea = sub.add_parser("export-adapter", help="Export an Apache Ossie model + OKF policies to dbt-metricflow, lookml, cube, or snowflake-sv")
+    ea.add_argument("--format", required=True, choices=["dbt-metricflow", "dbt_metricflow", "lookml", "cube", "snowflake-sv", "snowflake_sv"])
+    ea.add_argument("--model", type=Path, required=True, help="Path to Apache Ossie YAML model")
+    ea.add_argument("--concept", action="append", default=[], help="Optional concept_id(s) to include")
+    ea.add_argument("--out", type=Path, default=None)
 
     args = parser.parse_args(argv)
 
@@ -195,7 +296,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "query":
         conn = init_warehouse(":memory:")
-        engine = SemanticTrustEngine(args.repo_root, conn)
+        ledger = ReceiptLedger(sqlite_path=args.receipt_db) if args.receipt_db else None
+        engine = SemanticTrustEngine(args.repo_root, conn, ledger=ledger)
         filters = {}
         for item in args.filter:
             k, _, v = item.partition("=")
@@ -213,7 +315,258 @@ def main(argv: list[str] | None = None) -> int:
         )
         decision = engine.execute(req)
         print(json.dumps(asdict(decision), indent=2))
+        if ledger is not None:
+            ledger.close()
         return 0 if decision.status == "VERIFIED" else 2
+
+    if args.command == "federate":
+        fed_engine = FederatedTrustEngine(args.repo_root)
+        filters = {}
+        for item in args.filter:
+            k, _, v = item.partition("=")
+            filters[k.strip()] = v.strip()
+        dialects = list(args.dialects)
+        if len(dialects) == 1 and len(args.concepts) > 1:
+            dialects = dialects * len(args.concepts)
+        if len(dialects) != len(args.concepts):
+            print(
+                json.dumps(
+                    {
+                        "error": "Provide either 1 dialect or one dialect per concept.",
+                        "concepts": args.concepts,
+                        "dialects": dialects,
+                    },
+                    indent=2,
+                )
+            )
+            return 2
+        sub_queries = tuple(
+            FederatedSubQuery(
+                concept_id=cid,
+                dialect=d,
+                group_by=tuple(args.group_by),
+                filters=filters,
+            )
+            for cid, d in zip(args.concepts, dialects)
+        )
+        fed_req = FederatedQueryRequest(
+            principal=Principal(
+                user_id=args.user,
+                role=args.role,
+                org_id=args.org,
+                allow_cross_org=args.cross_org,
+            ),
+            sub_queries=sub_queries,
+            join_keys=tuple(args.join_keys),
+            join_type=args.join_type,
+        )
+        decision = fed_engine.execute(fed_req)
+        print(json.dumps(asdict(decision), indent=2))
+        return 0 if decision.status == "VERIFIED" else 2
+
+    if args.command == "action-draft":
+        state_db, receipt_db = _resolve_cli_dbs(args.repo_root, args.state_db, args.receipt_db)
+        ledger = ReceiptLedger(sqlite_path=receipt_db)
+        mgr = ActionContractManager(args.repo_root, ledger, sqlite_path=state_db)
+        try:
+            principal = Principal(
+                user_id=args.user,
+                role=args.role,
+                org_id=args.org,
+                allow_cross_org=args.cross_org,
+            )
+            read_hash = args.read_receipt_hash
+            if not read_hash:
+                conn = init_warehouse(":memory:")
+                eng = SemanticTrustEngine(args.repo_root, conn, ledger=ledger)
+                q_dec = eng.execute(QueryRequest(principal=principal, concept_id=args.concept))
+                if q_dec.status != "VERIFIED":
+                    print(json.dumps(asdict(q_dec), indent=2))
+                    return 2
+                read_hash = q_dec.receipt_hash
+
+            contract = mgr.draft(
+                principal=principal,
+                concept_id=args.concept,
+                action_type=args.action_type,
+                target_system=args.target_system,
+                target_resource_id=args.target_resource_id,
+                read_receipt_hash=read_hash,
+                proposed_changes=json.loads(args.proposed_changes),
+                preconditions=json.loads(args.preconditions),
+                required_quorum=args.required_quorum,
+                required_roles=tuple(args.required_roles),
+                rationale=args.rationale,
+            )
+            print(json.dumps(contract.to_dict(), indent=2))
+            return 0
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        finally:
+            mgr.close()
+            ledger.close()
+
+    if args.command == "action-sign":
+        state_db, receipt_db = _resolve_cli_dbs(args.repo_root, args.state_db, args.receipt_db)
+        ledger = ReceiptLedger(sqlite_path=receipt_db)
+        mgr = ActionContractManager(args.repo_root, ledger, sqlite_path=state_db)
+        try:
+            contract = mgr.sign(
+                args.contract_id,
+                signer_id=args.signer_id,
+                signer_role=args.signer_role,
+                org_id=args.org,
+                approve=not args.reject,
+                meaning=args.meaning,
+                allow_cross_org=args.cross_org,
+            )
+            print(json.dumps(contract.to_dict(), indent=2))
+            return 0
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        finally:
+            mgr.close()
+            ledger.close()
+
+    if args.command == "action-execute":
+        state_db, receipt_db = _resolve_cli_dbs(args.repo_root, args.state_db, args.receipt_db)
+        ledger = ReceiptLedger(sqlite_path=receipt_db)
+        mgr = ActionContractManager(args.repo_root, ledger, sqlite_path=state_db)
+        try:
+            contract = mgr.execute(args.contract_id, executed_by=args.executed_by)
+            print(json.dumps(contract.to_dict(), indent=2))
+            return 0
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        finally:
+            mgr.close()
+            ledger.close()
+
+    if args.command == "action-rollback":
+        state_db, receipt_db = _resolve_cli_dbs(args.repo_root, args.state_db, args.receipt_db)
+        ledger = ReceiptLedger(sqlite_path=receipt_db)
+        mgr = ActionContractManager(args.repo_root, ledger, sqlite_path=state_db)
+        try:
+            contract = mgr.rollback(
+                args.contract_id,
+                rollback_token=args.rollback_token,
+                actor_id=args.actor_id,
+                actor_role=args.actor_role,
+                reason=args.reason,
+            )
+            print(json.dumps(contract.to_dict(), indent=2))
+            return 0
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        finally:
+            mgr.close()
+            ledger.close()
+
+    if args.command == "heal":
+        overrides = None
+        if args.override_file is not None:
+            raw_ov = json.loads(args.override_file.read_text(encoding="utf-8"))
+            if isinstance(raw_ov, dict) and "pairs" in raw_ov:
+                overrides = list(raw_ov["pairs"])
+            elif isinstance(raw_ov, list):
+                overrides = raw_ov
+            else:
+                overrides = [raw_ov]
+        diagnostics = None
+        if args.diagnostic_file is not None:
+            raw_dg = json.loads(args.diagnostic_file.read_text(encoding="utf-8"))
+            diagnostics = raw_dg if isinstance(raw_dg, list) else [raw_dg]
+        orch = SelfHealingOrchestrator(args.repo_root, signing_secret=args.signing_secret)
+        res = orch.run_healing_cycle(
+            overrides=overrides,
+            drift_diagnostics=diagnostics,
+            target_concepts=args.concept or None,
+            allow_metric_formula_change=args.allow_formula_change,
+            apply=args.apply,
+        )
+        print(json.dumps(res.to_dict(), indent=2))
+        return 0 if res.gate_passed else 2
+
+    if args.command == "verify-bundle":
+        bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
+        ok, msg = verify_audit_bundle(
+            bundle,
+            verify_provenance=True,
+            require_provenance=args.require_provenance,
+        )
+        print(
+            json.dumps(
+                {
+                    "verified": ok,
+                    "message": msg,
+                    "merkle_root": bundle.get("merkle_root"),
+                    "entry_count": len(bundle.get("entries", [])),
+                    "has_provenance": "provenance" in bundle and bundle["provenance"] is not None,
+                },
+                indent=2,
+            )
+        )
+        return 0 if ok else 1
+
+    if args.command == "import-adapter":
+        artifacts = import_adapter(
+            args.format,
+            args.input,
+            args.out_root,
+            domain=args.domain,
+            owner=args.owner,
+        )
+        print(
+            json.dumps(
+                [
+                    {
+                        "format": a.format,
+                        "model_name": a.model_name,
+                        "concept_ids": list(a.concept_ids),
+                        "ossie_path": a.ossie_path,
+                        "okf_paths": list(a.okf_paths),
+                        "attestation_sha256": a.attestation_sha256,
+                    }
+                    for a in artifacts
+                ],
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.command == "export-adapter":
+        repo_root = args.repo_root.resolve()
+        model_path = args.model if args.model.is_absolute() else (repo_root / args.model)
+        model_path = model_path.resolve()
+        model = load_ossie_model(model_path, repo_root)
+        catalog = load_okf_catalog(repo_root)
+        if args.concept:
+            concepts = [catalog[cid] for cid in args.concept if cid in catalog]
+        else:
+            rel_norm = model_path.relative_to(repo_root).as_posix()
+            concepts = [c for c in catalog.values() if c.ossie_model == rel_norm]
+        exported = export_adapter(args.format, model, concepts)
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(exported, encoding="utf-8")
+            print(
+                json.dumps(
+                    {
+                        "format": args.format,
+                        "model_name": model.model_name,
+                        "concept_ids": [c.concept_id for c in concepts],
+                        "out": str(args.out),
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(exported, end="")
+        return 0
 
     if args.command == "eval":
         report = run_locked_eval_gate(args.repo_root)

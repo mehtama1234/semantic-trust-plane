@@ -163,10 +163,10 @@ def compile_ossie_sql(
 ) -> tuple[str, list[Any]]:
     """Compile an attested Apache Ossie metric into parameterized SQL with mandatory RLS.
 
-    Supported dialects: `sqlite`, `duckdb`, `postgres`, `snowflake`, `bigquery`.
+    Supported dialects: `sqlite`, `duckdb`, `postgres`, `snowflake`, `bigquery`, `databricks`.
     """
     dialect_norm = dialect.strip().lower()
-    if dialect_norm not in {"sqlite", "duckdb", "postgres", "snowflake", "bigquery"}:
+    if dialect_norm not in {"sqlite", "duckdb", "postgres", "snowflake", "bigquery", "databricks"}:
         raise ValueError(f"Unsupported SQL dialect '{dialect}'")
 
     if metric_name not in model.metrics:
