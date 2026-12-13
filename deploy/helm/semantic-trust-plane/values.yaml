@@ -1,0 +1,30 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/mehtama1234/semantic-trust-plane
+  tag: "0.2.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8000
+
+env:
+  SEMANTIC_AUTH_ENFORCED: "1"
+  SEMANTIC_RLS_SETTING: "app.org_id"
+  SEMANTIC_RECEIPT_DB: "/tmp/semantic_receipts.sqlite"
+  SEMANTIC_OTEL_SPAN_FILE: "/tmp/semantic_otel_spans.jsonl"
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 70
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

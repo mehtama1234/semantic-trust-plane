@@ -15,6 +15,7 @@ from .graph import build_lineage_graph
 from .mcp_server import SemanticTrustMCPServer
 from .models import Principal, QueryRequest
 from .nl_router import resolve_nl_question
+from .preflight import run_production_preflight
 from .warehouse import init_warehouse
 
 
@@ -65,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     dbt_p.add_argument("--domain", default="analytics")
 
     sub.add_parser("graph", help="Emit OKF -> SHA-256 -> Ossie -> Table lineage graph (JSON + Mermaid)")
+    sub.add_parser("preflight", help="Run 6-gate deterministic production readiness preflight check")
 
     diff_p = sub.add_parser("diff", help="Compute governance-aware semantic diff between two Apache Ossie YAML files")
     diff_p.add_argument("baseline", type=Path)
@@ -180,6 +182,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "graph":
         print(json.dumps(build_lineage_graph(args.repo_root), indent=2))
         return 0
+
+    if args.command == "preflight":
+        rep = run_production_preflight(args.repo_root)
+        print(json.dumps(asdict(rep), indent=2))
+        return 0 if rep.passed else 1
 
     if args.command == "diff":
         rep = diff_ossie_files(args.baseline, args.candidate)

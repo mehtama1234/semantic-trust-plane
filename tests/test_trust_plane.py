@@ -590,3 +590,13 @@ def test_enforced_jwt_auth_prevents_role_spoofing_and_enforces_rate_limit() -> N
     )
     assert rate_limited.status_code == 429
 
+
+def test_production_preflight_all_six_gates_pass() -> None:
+    client = TestClient(create_app(REPO_ROOT))
+    r = client.get("/v1/preflight")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["passed"] is True
+    assert body["gates_passed"] == 6
+    assert body["gates_total"] == 6
+

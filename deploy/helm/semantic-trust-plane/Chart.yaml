@@ -1,0 +1,6 @@
+apiVersion: v2
+name: semantic-trust-plane
+description: Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane (OKF + Apache Ossie + SHA-256 + RLS + MCP)
+type: application
+version: 0.2.0
+appVersion: "0.2.0"

@@ -18,6 +18,7 @@ from .models import Principal, QueryRequest
 from .nl_router import resolve_nl_question
 from .ossie_compiler import compile_ossie_sql, verify_attestation
 from .overrides import OverrideGovernanceQueue
+from .preflight import run_production_preflight
 from .telemetry import SemanticTelemetry
 from .warehouse import init_warehouse
 
@@ -277,6 +278,10 @@ def create_app(
     @app.get("/v1/eval")
     def run_eval() -> dict[str, Any]:
         return asdict(run_locked_eval_gate(root))
+
+    @app.get("/v1/preflight")
+    def preflight() -> dict[str, Any]:
+        return asdict(run_production_preflight(root))
 
     @app.get("/metrics", response_class=PlainTextResponse)
     def prometheus_metrics() -> str:
