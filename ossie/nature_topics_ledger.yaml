@@ -1,0 +1,53 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "nature_topics_ledger"
+domain: "nature_topics"
+owner: "nature-curation-lead@research.local"
+base_table: "fact_nature_topics_ledger"
+freshness_column: "updated_at"
+
+incompatible_comparisons:
+  - pair: ["excluded_sensitive", "deep_reviewed"]
+    reason: "Papers excluded under sensitive human/clinical/pathogen boundaries must never be mixed with deep_reviewed coverage."
+  - pair: ["non_research_erratum", "deep_reviewed"]
+    reason: "Correction and erratum records are non-research entries and cannot be compared against deep_reviewed primary studies."
+
+dimensions:
+  track:
+    sql: "fact_nature_topics_ledger.track"
+    type: "string"
+    allowed_values:
+      - "01-ai-for-science"
+      - "02-analog-mixed-signal-hardware"
+      - "03-ai-systems"
+      - "04-robotics-physical-ai"
+      - "05-energy-compute-sensing"
+  journal:
+    sql: "fact_nature_topics_ledger.journal"
+    type: "string"
+  inclusion_status:
+    sql: "fact_nature_topics_ledger.inclusion_status"
+    type: "string"
+    allowed_values: ["deep_reviewed", "excluded_sensitive", "non_research_erratum"]
+  status:
+    sql: "fact_nature_topics_ledger.status"
+    type: "string"
+  cursor:
+    sql: "fact_nature_topics_ledger.cursor"
+    type: "string"
+  org_id:
+    sql: "fact_nature_topics_ledger.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "deep_reviewed_inclusion_only"
+    sql: "fact_nature_topics_ledger.inclusion_status = 'deep_reviewed'"
+  - name: "sensitive_excluded_zero"
+    sql: "fact_nature_topics_ledger.sensitive_excluded = 0"
+
+metrics:
+  deep_reviewed_papers_count:
+    description: "Count of deep-reviewed primary papers in COVERAGE-LEDGER.csv across the five research tracks, isolating excluded_sensitive and non_research_erratum entries."
+    sql: "SUM(fact_nature_topics_ledger.reviewed)"
+    unit: "PAPERS"

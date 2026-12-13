@@ -28,7 +28,7 @@ def test_all_okf_ossie_attestations_verified() -> None:
     conn = init_warehouse(":memory:")
     engine = SemanticTrustEngine(REPO_ROOT, conn)
     checks = engine.verify_all_attestations()
-    assert len(checks) == 10
+    assert len(checks) == 14
     assert all(c.verified for c in checks)
 
 
@@ -63,7 +63,7 @@ def test_fastapi_control_plane_endpoints() -> None:
     h = client.get("/health")
     assert h.status_code == 200
     assert h.json()["status"] == "ok"
-    assert h.json()["attestations_verified"] == 10
+    assert h.json()["attestations_verified"] == 14
 
     q = client.post(
         "/v1/query",

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Semantic Trust Plane v3.0.0 — OKF + Apache Ossie + Drift Sentinel + RLS</title>
+  <title>Semantic Trust Plane v4.0.0 — Governed Agent Sessions, 21-Repo Federation &amp; Drift Sentinel</title>
   <style>
     :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
     * { box-sizing:border-box; }
@@ -32,21 +32,21 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE <span style="color:var(--accent);font-family:var(--mono);font-size:12px;">v3.0.0</span></div>
-  <div class="pill">26/26 OKF↔Ossie SHA-256 Verified · 17 Repos · Drift Sentinel · 6/6 Red-Team Blocked</div>
+  <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE <span style="color:var(--accent);font-family:var(--mono);font-size:12px;">v4.0.0</span></div>
+  <div class="pill">30/30 OKF↔Ossie SHA-256 Verified · 21 Repos · Governed Multi-Turn Sessions · 6/6 Red-Team Blocked</div>
 </header>
 <main>
   <section class="hero">
     <h1>Cryptographically Verifiable Enterprise Knowledge &amp; Semantic Control Plane</h1>
-    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, autonomous <strong>Cross-Repo Drift Sentinel</strong> (Ed25519 + Cosign incident receipts), real Postgres 17 <code>NOBYPASSRLS</code> + DuckDB Parquet execution, calibrated abstention, Merkle-root receipts, MCP tools, and a Meridian-style locked-exam CI gate. <a href="workspace-audit.html">View Live 17-Repo / 26-Concept Proof Report &rarr;</a></p>
+    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, <strong>Governed Multi-Turn Agent Sessions</strong> (4-plane isolation, per-turn authority re-check, attention budget, Ed25519 + Merkle <code>traceparent</code>), <strong>21-Repo / 30-Concept Universal Knowledge Federation</strong> (FTS5/BM25 + Ossie SQL), autonomous <strong>Cross-Repo Drift Sentinel</strong>, real Postgres 17 <code>NOBYPASSRLS</code> + DuckDB Parquet execution, MCP tools, and a Meridian-style locked-exam CI gate. <a href="workspace-audit.html">View Live 21-Repo / 30-Concept Proof Report &rarr;</a></p>
   </section>
 
   <div class="kpis">
-    <div class="kpi"><div class="kpi-l">Workspace Attestations</div><div class="kpi-v" style="color:var(--ok)">26 / 26</div></div>
-    <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">17 Repos</div></div>
+    <div class="kpi"><div class="kpi-l">Workspace Attestations</div><div class="kpi-v" style="color:var(--ok)">30 / 30</div></div>
+    <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">21 Repos</div></div>
     <div class="kpi"><div class="kpi-l">Red-Team Gauntlet</div><div class="kpi-v" style="color:var(--ok)">6 / 6 Blocked</div></div>
     <div class="kpi"><div class="kpi-l">SQL Dialects</div><div class="kpi-v">6 Engines</div></div>
-    <div class="kpi"><div class="kpi-l">Release / Mesh</div><div class="kpi-v">v3.0.0</div></div>
+    <div class="kpi"><div class="kpi-l">Release / Mesh</div><div class="kpi-v">v4.0.0</div></div>
   </div>
 
   <div class="grid">
@@ -74,22 +74,22 @@
   </div>
 
   <div class="card">
-    <h2>Phase 3 Cross-Repo Drift Sentinel, Live Observatory &amp; Warehouse CI (v3.0.0)</h2>
+    <h2>Phase 4 Governed Session Runtime, 21-Repo Knowledge Federation &amp; Live Sentinel Control Room (v4.0.0)</h2>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;margin-bottom:12px;">
       <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
-        <div style="color:var(--accent);font-weight:700">Autonomous Drift Sentinel</div>
-        <div style="color:var(--muted);margin-top:4px;">CLI: <code>trustplane sentinel scan|status|report</code><br/>API: <code>GET/POST /v1/sentinel/*</code><br/>CI: <code>.github/workflows/drift-sentinel.yml</code><br/>P1 Governance Block vs. Re-Attestation PR Bundle + Ed25519/Cosign receipts.</div>
+        <div style="color:var(--accent);font-weight:700">Governed Multi-Turn Sessions</div>
+        <div style="color:var(--muted);margin-top:4px;">CLI: <code>trustplane session start|turn|revoke|control|receipts</code><br/>API: <code>/v1/sessions/*</code> &amp; Mesh <code>/v1/mesh/sessions/*</code><br/>Per-turn authority re-check, 4-plane isolation, attention budget, Ed25519 + Merkle <code>traceparent</code>.</div>
       </div>
       <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
-        <div style="color:var(--ok);font-weight:700">Live 17-Repo Observatory</div>
-        <div style="color:var(--muted);margin-top:4px;">Endpoint: <code>GET /v1/workspace/observatory</code><br/>26/26 OKF &harr; Ossie contracts verified across 17 repos (zero drift).<br/>6 newly onboarded flagship repos with strict epistemic &amp; safety bounds.</div>
+        <div style="color:var(--ok);font-weight:700">21-Repo / 30-Concept Federation</div>
+        <div style="color:var(--muted);margin-top:4px;">Endpoint: <code>GET /v1/knowledge/federated-query</code><br/>Unites FTS5/BM25, attested Ossie SQL, and 21-repo Observatory under one SHA-256 provenance graph (zero split-brain).</div>
       </div>
       <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
-        <div style="color:var(--accent);font-weight:700">Postgres 17 RLS + DuckDB + PyPI/SBOM</div>
-        <div style="color:var(--muted);margin-top:4px;">CI: Postgres 17 <code>NOBYPASSRLS</code> + <code>SET LOCAL app.org_id</code> &amp; DuckDB Parquet.<br/>Release: <code>.github/workflows/release.yml</code> builds wheel/sdist, CycloneDX 1.5 SBOM &amp; <code>SHA256SUMS.txt</code>.</div>
+        <div style="color:var(--accent);font-weight:700">Drift Sentinel &amp; Control Room UI</div>
+        <div style="color:var(--muted);margin-top:4px;">UI: <code>&lt;SentinelStatusPanel /&gt;</code> &amp; <code>&lt;SessionBoundaryInspector /&gt;</code><br/>Governance Studio tab wired to <code>/v1/sentinel/*</code>, <code>/v1/sessions/*</code>, and <code>/v1/workspace/observatory</code>.</div>
       </div>
     </div>
-    <h2 style="margin-top:8px;">6 Newly Onboarded Flagship Repositories (+6 Concepts &rarr; 17 Repos / 26 Concepts)</h2>
+    <h2 style="margin-top:8px;">10 Onboarded Research &amp; Knowledge Repositories (17 &rarr; 21 Repos / 30 Concepts)</h2>
     <div id="onboarded-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;"></div>
   </div>
 
@@ -192,7 +192,11 @@ const ONBOARDED = [
   ['continual-rl-os', 'concept.continual_rl_goodhart_safety_gate', 'simulated', 'Immutable verifier oracle & Goodhart freeze'],
   ['doe-pia-buildings', 'concept.doe_pia_mv_energy_compliance', 'simulated', 'DOE M&V compliance & HITL PE sign-off gate'],
   ['industry-SOTA', 'concept.industry_sota_normalized_full_papers', 'measured', 'Evidence-tier separation & unknown != 0'],
-  ['startups-landscape', 'concept.startups_landscape_wave1_scored', 'policy_only', '670-startup Wave-1 atlas scoring boundary']
+  ['startups-landscape', 'concept.startups_landscape_wave1_scored', 'policy_only', '670-startup Wave-1 atlas scoring boundary'],
+  ['knowledge-base (centralized)', 'concept.knowledge_base_unique_documents', 'measured', '46,706 unique FTS5 docs (3,193 duplicates isolated)'],
+  ['notebooklm-knowledge-hub (centralized)', 'concept.notebooklm_hub_synthesized_catalog', 'policy_only', '810-notebook master catalog & cleanup_candidate isolation'],
+  ['nature-topics (centralized)', 'concept.nature_topics_reviewed_coverage', 'policy_only', 'COVERAGE-LEDGER.csv deep_reviewed inclusion boundary'],
+  ['neuro-foundation-platform (centralized)', 'concept.neuroflow_fnirs_eeg_icc', 'simulated', 'NeuroFlow-FM ICC(2,1)=0.997 trait & subject-disjoint guard']
 ];
 document.getElementById('onboarded-grid').innerHTML = ONBOARDED.map(([repo, cid, ep, note]) =>
   `<div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">

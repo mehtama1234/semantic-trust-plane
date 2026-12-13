@@ -31,6 +31,45 @@ _CONCEPT_HINTS: dict[str, tuple[str, ...]] = {
     "concept.legal_contract_review": ("liability cap", "contract review", "legal contract", "msa"),
     "concept.legal_contract_redline_triage": ("redline", "redlines", "high-risk clause", "redline triage"),
     "concept.silicon_simulated_efficiency": ("silicon", "tops/w", "tops per watt", "chip efficiency", "pre-silicon"),
+    "concept.knowledge_base_unique_documents": (
+        "knowledge base",
+        "knowledge-base",
+        "fts5",
+        "unique documents",
+        "deduplicated",
+        "fireflies",
+        "trint",
+        "onedrive",
+    ),
+    "concept.notebooklm_hub_synthesized_catalog": (
+        "notebooklm",
+        "notebook hub",
+        "notebooks_master",
+        "synthesized notebooks",
+        "cleanup_candidate",
+        "active-workstream",
+    ),
+    "concept.nature_topics_reviewed_coverage": (
+        "nature topics",
+        "nature-topics",
+        "coverage-ledger",
+        "coverage ledger",
+        "deep reviewed",
+        "deep_reviewed",
+        "scientific reports",
+    ),
+    "concept.neuroflow_fnirs_eeg_icc": (
+        "neuroflow",
+        "neuro-foundation",
+        "td-fnirs",
+        "fnirs",
+        "eeg",
+        "icc(2,1)",
+        "icc",
+        "ds006545",
+        "brain age",
+        "mci roc",
+    ),
 }
 
 _GROUP_BY_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -42,6 +81,10 @@ _GROUP_BY_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\bby\s+vendor\b", "vendor_name"),
     (r"\bby\s+contract\s+type\b", "contract_type"),
     (r"\bby\s+chip(?:\s+gen)?\b", "chip_gen"),
+    (r"\bby\s+collection\b", "collection"),
+    (r"\bby\s+track\b", "track"),
+    (r"\bby\s+repo(?:sitory)?\b", "repo"),
+    (r"\bby\s+split(?:\s+policy)?\b", "split_policy"),
 )
 
 _PII_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -50,6 +93,14 @@ _PII_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\btax\s*ids?\b", "tax_id"),
     (r"\bbank\s+accounts?\b", "bank_account"),
     (r"\bsalar(?:y|ies)\b|\bcompensation\b", "base_salary_usd"),
+    (r"\braw_audio_transcript\b|\braw\s+audio\s+transcripts?\b", "raw_audio_transcript"),
+    (r"\bunredacted_drive_token\b|\b(?:unredacted\s+)?drive\s+tokens?\b", "unredacted_drive_token"),
+    (r"\baccount_cookie\b|\baccount\s+cookies?\b", "account_cookie"),
+    (r"\bsession_token\b|\bsession\s+tokens?\b", "session_token"),
+    (r"\breviewer_cookie\b|\breviewer\s+cookies?\b", "reviewer_cookie"),
+    (r"\braw_pdf_license_key\b|\b(?:raw\s+)?pdf\s+license\s+keys?\b", "raw_pdf_license_key"),
+    (r"\bsubject_raw_name\b|\bsubject\s+(?:raw\s+)?names?\b", "subject_raw_name"),
+    (r"\bclinical_mrn\b|\bclinical\s+mrns?\b|\bmedical\s+record\s+numbers?\b", "clinical_mrn"),
 )
 
 

@@ -40,6 +40,8 @@ class OKFConcept:
     body_end_char: int
     epistemic_class: str = "measured"
     execution_boundary: str = "read_only"
+    source_repo: str | None = None
+    fixture_index: str | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,7 @@ class OssieModel:
     metrics: dict[str, OssieMetric]
     source_path: str
     actual_sha256: str
+    incompatible_comparisons: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)

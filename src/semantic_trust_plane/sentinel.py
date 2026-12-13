@@ -192,6 +192,10 @@ def _resolve_baseline_ossie_yaml(
 ) -> tuple[str | None, str]:
     """Resolve pre-drift baseline Ossie YAML from override, git history, or fail-closed unavailable."""
     if baseline_yamls:
+        if concept.source_repo:
+            src_key = f"{concept.source_repo}:{concept.ossie_model}"
+            if src_key in baseline_yamls:
+                return baseline_yamls[src_key].replace("\r\n", "\n"), "explicit_override"
         repo_key = f"{repo_dir.name}:{concept.ossie_model}"
         if repo_key in baseline_yamls:
             return baseline_yamls[repo_key].replace("\r\n", "\n"), "explicit_override"
@@ -570,9 +574,10 @@ class DriftSentinel:
                     verified = False
                     cand_model = None
 
+                effective_repo = concept.source_repo or repo_dir.name
                 okf_attestations.append(
                     {
-                        "concept_id": f"{repo_dir.name}:{concept.concept_id}",
+                        "concept_id": f"{effective_repo}:{concept.concept_id}",
                         "okf_sha256": concept.doc_sha256,
                         "ossie_sha256": actual_sha or expected_sha,
                     }
@@ -673,7 +678,7 @@ class DriftSentinel:
                 pending_incidents.append(
                     {
                         "detected_utc": detected_utc,
-                        "repo": repo_dir.name,
+                        "repo": effective_repo,
                         "repo_path": str(repo_dir),
                         "concept": concept,
                         "expected_sha": expected_sha,

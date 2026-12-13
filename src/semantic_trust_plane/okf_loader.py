@@ -45,6 +45,8 @@ def parse_okf_file(path: Path, repo_root: Path) -> OKFConcept:
         raise ValueError(f"OKF file {path} missing required frontmatter keys: {missing}")
 
     rel_path = path.relative_to(repo_root).as_posix()
+    raw_source_repo = meta.get("source_repo")
+    raw_fixture_index = meta.get("fixture_index")
     return OKFConcept(
         concept_id=str(meta["id"]),
         title=str(meta["title"]),
@@ -59,6 +61,8 @@ def parse_okf_file(path: Path, repo_root: Path) -> OKFConcept:
         action_boundary=str(meta.get("action_boundary", "read_only")),
         epistemic_class=str(meta.get("epistemic_class", "measured")),
         execution_boundary=str(meta.get("execution_boundary", meta.get("action_boundary", "read_only"))),
+        source_repo=str(raw_source_repo).strip() if raw_source_repo else None,
+        fixture_index=str(raw_fixture_index).strip() if raw_fixture_index else None,
         source_path=rel_path,
         doc_sha256=hashlib.sha256(raw.encode("utf-8")).hexdigest(),
         body_markdown=body,

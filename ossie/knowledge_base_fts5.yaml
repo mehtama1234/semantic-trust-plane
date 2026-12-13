@@ -1,0 +1,50 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "knowledge_base_fts5"
+domain: "knowledge_base"
+owner: "knowledge-platform@enterprise.local"
+base_table: "fact_kb_documents"
+freshness_column: "updated_at"
+
+incompatible_comparisons:
+  - pair: ["duplicate_content_hash", "deduplicated_unique"]
+    reason: "Duplicate SHA-256 content hashes must never be double-counted alongside deduplicated unique documents."
+
+dimensions:
+  collection:
+    sql: "fact_kb_documents.collection"
+    type: "string"
+    allowed_values:
+      - "books"
+      - "fireflies-transcripts"
+      - "fireflies-transcripts-small"
+      - "notes"
+      - "onedrive-21"
+      - "onedrive-381"
+      - "remaining-transcripts"
+      - "transcripts-2024"
+      - "trint-courses"
+  dedupe_status:
+    sql: "fact_kb_documents.dedupe_status"
+    type: "string"
+    allowed_values: ["deduplicated_unique", "duplicate_content_hash"]
+  org_id:
+    sql: "fact_kb_documents.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "deduplicated_unique_only"
+    sql: "fact_kb_documents.is_duplicate = 0"
+  - name: "active_dedupe_status"
+    sql: "fact_kb_documents.dedupe_status = 'deduplicated_unique'"
+
+metrics:
+  unique_documents_count:
+    description: "Count of content-hash deduplicated unique Markdown documents indexed in SQLite FTS5 (46,706 unique across 49,899 total, excluding 3,193 duplicates)."
+    sql: "SUM(fact_kb_documents.unique_doc_count)"
+    unit: "DOCUMENTS"
+  total_words_count:
+    description: "Total words across deduplicated unique documents in the Knowledge Base FTS5 corpus."
+    sql: "SUM(fact_kb_documents.word_count)"
+    unit: "WORDS"

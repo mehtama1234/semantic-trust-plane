@@ -63,6 +63,17 @@ def load_ossie_model(path: Path, repo_root: Path) -> OssieModel:
             requires_joins=tuple(str(j) for j in mspec.get("requires_joins", [])),
         )
 
+    incompat_list: list[tuple[str, str, str]] = []
+    for item in data.get("incompatible_comparisons") or []:
+        if isinstance(item, dict):
+            pair = item.get("pair") or []
+            if isinstance(pair, (list, tuple)) and len(pair) >= 2:
+                incompat_list.append(
+                    (str(pair[0]), str(pair[1]), str(item.get("reason", "Incompatible comparison.")))
+                )
+        elif isinstance(item, (list, tuple)) and len(item) >= 2:
+            incompat_list.append((str(item[0]), str(item[1]), "Incompatible comparison."))
+
     rel_path = path.relative_to(repo_root).as_posix()
     return OssieModel(
         model_name=str(data["model"]),
@@ -76,6 +87,7 @@ def load_ossie_model(path: Path, repo_root: Path) -> OssieModel:
         metrics=metrics,
         source_path=rel_path,
         actual_sha256=canonical_sha256(path),
+        incompatible_comparisons=tuple(incompat_list),
     )
 
 
@@ -215,6 +227,58 @@ def compile_ossie_sql(
             params.append(principal.org_id)
             where_clauses.append(f"({rls_dim.sql} = {_placeholder(len(params))})")
 
+    # Enforce incompatible_comparisons before parameterizing caller filters
+    if model.incompatible_comparisons and filters:
+        default_filter_text = " ".join(flt.sql for flt in model.default_filters).lower()
+
+        def _is_positively_pinned(token: str) -> bool:
+            tok = token.strip().lower()
+            if f"!= '{tok}'" in default_filter_text or f"<> '{tok}'" in default_filter_text:
+                return False
+            return f"'{tok}'" in default_filter_text
+
+        def _is_explicitly_excluded(token: str) -> bool:
+            tok = token.strip().lower()
+            return f"!= '{tok}'" in default_filter_text or f"<> '{tok}'" in default_filter_text
+
+        restricted_markers = (
+            "cleanup",
+            "excluded",
+            "erratum",
+            "leaky",
+            "held",
+            "hold",
+            "discovery",
+            "uncalibrated",
+            "duplicate",
+            "measured_clinical",
+        )
+        all_filter_vals_low = [str(v).strip().lower() for v in filters.values()]
+        for left, right, reason in model.incompatible_comparisons:
+            l_low = left.strip().lower()
+            r_low = right.strip().lower()
+            if any(l_low in fv for fv in all_filter_vals_low) and any(
+                r_low in fv for fv in all_filter_vals_low
+            ):
+                raise ValueError(f"Incompatible comparison blocked: {reason}")
+            l_pinned = _is_positively_pinned(left)
+            r_pinned = _is_positively_pinned(right)
+            for fv in all_filter_vals_low:
+                if fv == l_low and not l_pinned:
+                    if (
+                        r_pinned
+                        or _is_explicitly_excluded(left)
+                        or any(m in l_low for m in restricted_markers)
+                    ):
+                        raise ValueError(f"Incompatible comparison blocked: {reason}")
+                if fv == r_low and not r_pinned:
+                    if (
+                        l_pinned
+                        or _is_explicitly_excluded(right)
+                        or any(m in r_low for m in restricted_markers)
+                    ):
+                        raise ValueError(f"Incompatible comparison blocked: {reason}")
+
     # Parameterized caller filters (validated against declared Ossie dimensions)
     for fdim, fval in sorted(filters.items()):
         if fdim not in model.dimensions:
@@ -227,6 +291,11 @@ def compile_ossie_sql(
                     f"cannot filter {fdim}='{fval}'."
                 )
             continue
+        if dim.allowed_values and fval not in dim.allowed_values:
+            raise ValueError(
+                f"Invalid filter value '{fval}' for dimension '{fdim}'; "
+                f"allowed values: {list(dim.allowed_values)}"
+            )
         params.append(fval)
         where_clauses.append(f"({dim.sql} = {_placeholder(len(params))})")
 

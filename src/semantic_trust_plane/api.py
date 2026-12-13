@@ -3,18 +3,20 @@ from __future__ import annotations
 from dataclasses import asdict
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Body, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .action_contracts import ActionContractManager
+from .agent_runtime import PlaneName, ProposalControlAction, SessionRuntimeManager
 from .auth import SemanticAuthenticator
 from .crypto_provenance import CosignAttestor, Ed25519KeyPair, TEEAttestor
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .federated import FederatedTrustEngine
+from .federated_knowledge import FederatedKnowledgeEngine, FederatedKnowledgeRequest
 from .graph import build_lineage_graph
 from .ledger import ReceiptLedger, verify_audit_bundle
 from .models import FederatedQueryRequest, FederatedSubQuery, Principal, QueryRequest
@@ -179,6 +181,63 @@ class SentinelScanPayload(BaseModel):
     include_provenance: bool = True
 
 
+class SessionCreatePayload(BaseModel):
+    user_id: str = "alice"
+    role: str = "finance_analyst"
+    org_id: str = "org-us"
+    allow_cross_org: bool = False
+    purpose: str = "analytics"
+    attention_budget_max: int = 5
+    max_proposals_per_turn: int = 2
+    preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+class SessionTurnPayload(BaseModel):
+    question: str | None = None
+    concept_id: str | None = None
+    user_id: str | None = None
+    role: str | None = None
+    org_id: str | None = None
+    allow_cross_org: bool | None = None
+    purpose: str | None = None
+    group_by: list[str] = Field(default_factory=list)
+    filters: dict[str, str] = Field(default_factory=dict)
+    requested_fields: list[str] = Field(default_factory=list)
+    requested_epistemic_label: str | None = None
+    proactive_signals: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SessionRevokePayload(BaseModel):
+    user_id: str | None = None
+    role: str | None = None
+    org_id: str | None = None
+    reason: str = "revoked_mid_session"
+
+
+class SessionProposalPayload(BaseModel):
+    concept_id: str
+    origin: Literal["HUMAN_REQUEST", "ENABLED_SIGNAL", "DISCUSSION_IDEA"] = "ENABLED_SIGNAL"
+    signal_key: str | None = None
+    what_changed: str
+    source_ref: str = "manual"
+    facts: list[str] = Field(default_factory=list)
+    inferences: list[str] = Field(default_factory=list)
+    next_safe_step: str = "Review attested metrics and confirm before taking external action."
+    target_scope: str = ""
+
+
+class SessionProposalControlPayload(BaseModel):
+    action: str
+    actor_id: str | None = None
+    note: str | None = None
+    defer_turns: int = 1
+    scope: str = "signal"
+
+
+class SessionPlaneWritePayload(BaseModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
 def create_app(
     repo_root: Path | None = None,
     *,
@@ -190,6 +249,7 @@ def create_app(
     backends: Any | None = None,
     action_connector: Any | None = None,
     action_db_path: Path | None = None,
+    session_db_path: Path | None = None,
     meridian_evaluator: Any | None = None,
     dataforge_bridge: Any | None = None,
     vericite_sync: Any | None = None,
@@ -202,8 +262,10 @@ def create_app(
         if workspace_root is not None
         else (Path(ws_env).resolve() if ws_env else root.parent)
     )
-    conn = init_warehouse(":memory:")
+    fixtures_dir = root / "fixtures" / "knowledge_packs"
+    conn = init_warehouse(":memory:", fixtures_dir=fixtures_dir if fixtures_dir.is_dir() else None)
     db_env = os.getenv("SEMANTIC_RECEIPT_DB")
+    sess_db_env = os.getenv("SEMANTIC_SESSION_DB")
     otel_env = os.getenv("SEMANTIC_OTEL_SPAN_FILE")
     enforced = auth_enforced if auth_enforced is not None else (os.getenv("SEMANTIC_AUTH_ENFORCED", "0") == "1")
     auth = authenticator or SemanticAuthenticator(
@@ -240,6 +302,20 @@ def create_app(
         cosign_attestor=cosign_attestor,
         meridian_evaluator=meridian_evaluator,
     )
+    federated_knowledge = FederatedKnowledgeEngine(
+        root,
+        engine=engine,
+        ledger=engine.ledger,
+        workspace_root=default_workspace_root,
+    )
+    resolved_session_db = session_db_path or (Path(sess_db_env) if sess_db_env else None)
+    sessions = SessionRuntimeManager(
+        engine=engine,
+        ledger=engine.ledger,
+        signer=bundle_signer,
+        sqlite_path=resolved_session_db,
+        federated_knowledge=federated_knowledge,
+    )
 
     def _resolve_principal(
         *,
@@ -259,7 +335,7 @@ def create_app(
 
     app = FastAPI(
         title="Semantic Trust Plane",
-        version="3.0.0",
+        version="4.0.0",
         description="OKF + Apache Ossie + SHA-256 Attestation + RLS + Tamper-Evident Receipts",
     )
 
@@ -741,7 +817,7 @@ def create_app(
             status_str = "ok"
         return {
             "status": status_str,
-            "mesh_version": "3.0.0",
+            "mesh_version": "4.0.0",
             "total_scans": st["total_scans"],
             "total_incidents": st["total_incidents"],
             "p1_blocks": st["p1_blocks"],
@@ -805,6 +881,340 @@ def create_app(
             return sentinel.get_incident(incident_id).to_dict()
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/v1/sessions")
+    def create_session_endpoint(
+        payload: SessionCreatePayload,
+        traceparent: str | None = Header(default=None),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.user_id,
+                role=payload.role,
+                org_id=payload.org_id,
+                purpose=payload.purpose,
+                allow_cross_org=payload.allow_cross_org,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            sess = sessions.create_session(
+                principal=principal,
+                attention_budget_max=payload.attention_budget_max,
+                max_proposals_per_turn=payload.max_proposals_per_turn,
+                preferences=payload.preferences,
+                traceparent=traceparent,
+            )
+            return sess.to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/v1/sessions")
+    def list_sessions_endpoint(
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        caller = _resolve_principal(
+            fallback=Principal(user_id="anonymous", role="viewer", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        effective_p = caller if (enforced or x_api_key or authorization) else None
+        items = sessions.list_sessions()
+        if effective_p is not None:
+            items = [
+                sessions.get_session(item["session_id"], principal=effective_p)
+                for item in items
+            ]
+        return {"count": len(items), "sessions": items}
+
+    @app.get("/v1/sessions/{session_id}")
+    def get_session_endpoint(
+        session_id: str,
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        caller = _resolve_principal(
+            fallback=Principal(user_id="anonymous", role="viewer", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        effective_p = caller if (enforced or x_api_key or authorization) else None
+        try:
+            return sessions.get_session(session_id, principal=effective_p)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/v1/sessions/{session_id}/turns")
+    def execute_session_turn_endpoint(
+        session_id: str,
+        payload: SessionTurnPayload,
+        traceparent: str | None = Header(default=None),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        auth_active = bool(enforced or x_api_key or authorization)
+        caller = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.user_id or "alice",
+                role=payload.role or "finance_analyst",
+                org_id=payload.org_id or "org-us",
+                purpose=payload.purpose or "analytics",
+                allow_cross_org=bool(payload.allow_cross_org) if payload.allow_cross_org is not None else False,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            return sessions.execute_turn(
+                session_id,
+                question=payload.question,
+                concept_id=payload.concept_id,
+                user_id=None if auth_active else payload.user_id,
+                role=None if auth_active else payload.role,
+                org_id=None if auth_active else payload.org_id,
+                allow_cross_org=None if auth_active else payload.allow_cross_org,
+                purpose=None if auth_active else payload.purpose,
+                principal=caller if auth_active else None,
+                group_by=payload.group_by,
+                filters=payload.filters,
+                requested_fields=payload.requested_fields,
+                requested_epistemic_label=payload.requested_epistemic_label,
+                proactive_signals=payload.proactive_signals,
+                traceparent=traceparent,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/sessions/{session_id}/revoke")
+    def revoke_session_endpoint(
+        session_id: str,
+        payload: SessionRevokePayload = Body(default_factory=SessionRevokePayload),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _resolve_principal(
+            fallback=Principal(user_id="admin", role="executive", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            return sessions.revoke(
+                session_id,
+                user_id=payload.user_id,
+                role=payload.role,
+                org_id=payload.org_id,
+                reason=payload.reason,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/sessions/{session_id}/proposals")
+    def propose_session_proposal_endpoint(
+        session_id: str,
+        payload: SessionProposalPayload,
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _resolve_principal(
+            fallback=Principal(user_id="alice", role="finance_analyst", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            return sessions.propose_proactive(
+                session_id,
+                concept_id=payload.concept_id,
+                origin=payload.origin,
+                signal_key=payload.signal_key,
+                what_changed=payload.what_changed,
+                source_ref=payload.source_ref,
+                facts=payload.facts,
+                inferences=payload.inferences,
+                next_safe_step=payload.next_safe_step,
+                target_scope=payload.target_scope,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/sessions/{session_id}/proposals/{proposal_id}/control")
+    def control_session_proposal_endpoint(
+        session_id: str,
+        proposal_id: str,
+        payload: SessionProposalControlPayload,
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        auth_active = bool(enforced or x_api_key or authorization)
+        caller = _resolve_principal(
+            fallback=Principal(user_id="alice", role="finance_analyst", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        effective_actor = payload.actor_id or (caller.user_id if auth_active else None)
+        try:
+            return sessions.control_proposal(
+                session_id,
+                proposal_id,
+                payload.action,  # type: ignore[arg-type]
+                actor_id=effective_actor,
+                note=payload.note or "",
+                defer_turns=payload.defer_turns,
+                scope=payload.scope,  # type: ignore[arg-type]
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            msg = str(exc)
+            code = 409 if "terminal status" in msg else 400
+            raise HTTPException(status_code=code, detail=msg) from exc
+
+    @app.post("/v1/sessions/{session_id}/planes/{plane_name}")
+    def write_session_plane_endpoint(
+        session_id: str,
+        plane_name: str,
+        payload: SessionPlaneWritePayload,
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _resolve_principal(
+            fallback=Principal(user_id="alice", role="finance_analyst", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            return sessions.write_plane(
+                session_id,
+                plane_name,  # type: ignore[arg-type]
+                payload.data,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/v1/sessions/{session_id}/planes/{plane_name}")
+    def clear_session_plane_endpoint(
+        session_id: str,
+        plane_name: str,
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _resolve_principal(
+            fallback=Principal(user_id="alice", role="finance_analyst", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            return sessions.clear_plane(
+                session_id,
+                plane_name,  # type: ignore[arg-type]
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/v1/sessions/{session_id}/receipts")
+    def get_session_receipts_endpoint(
+        session_id: str,
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        _resolve_principal(
+            fallback=Principal(user_id="anonymous", role="viewer", org_id="org-us"),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            return sessions.export_session_receipts(session_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/v1/knowledge/federated-query")
+    def knowledge_federated_query(
+        q: str,
+        concept_id: str | None = None,
+        user_id: str = "alice",
+        role: str = "finance_analyst",
+        org_id: str = "org-us",
+        allow_cross_org: bool = False,
+        top_k: int = 5,
+        requested_epistemic_label: str | None = None,
+        workspace_root: str | None = None,
+        include_observatory: bool = True,
+        traceparent: str = Header(default=""),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=user_id,
+                role=role,
+                org_id=org_id,
+                allow_cross_org=allow_cross_org,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        temp_fk: FederatedKnowledgeEngine | None = None
+        fk_engine = federated_knowledge
+        if workspace_root is not None:
+            if not workspace_root.strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid workspace_root: path must not be empty.",
+                )
+            target_ws = Path(workspace_root)
+            if not target_ws.exists() or not target_ws.is_dir():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid workspace_root '{workspace_root}': path does not exist or is not a directory.",
+                )
+            if target_ws.resolve() != federated_knowledge.workspace_root:
+                temp_fk = FederatedKnowledgeEngine(
+                    root,
+                    engine=engine,
+                    ledger=engine.ledger,
+                    workspace_root=target_ws.resolve(),
+                )
+                fk_engine = temp_fk
+
+        try:
+            req = FederatedKnowledgeRequest(
+                query=q,
+                principal=principal,
+                concept_id=concept_id,
+                top_k=max(1, top_k),
+                requested_epistemic_label=requested_epistemic_label,
+                traceparent=traceparent,
+                include_observatory=include_observatory,
+            )
+            return fk_engine.query(req).to_dict()
+        finally:
+            if temp_fk is not None:
+                temp_fk.close()
 
     @app.get("/metrics", response_class=PlainTextResponse)
     def prometheus_metrics() -> str:
@@ -893,6 +1303,7 @@ def create_app(
   <nav class="tabs" aria-label="Studio Sections">
     <button id="tab-studio" type="button" class="tab-btn active" onclick="switchTab('studio')">Governance Studio</button>
     <button id="tab-observatory" type="button" class="tab-btn" onclick="switchTab('observatory')">Workspace Observatory</button>
+    <button id="tab-sentinel" type="button" class="tab-btn" onclick="switchTab('sentinel')">Drift Sentinel &amp; Session Runtime</button>
   </nav>
 
   <section id="panel-studio" class="tab-panel active">
@@ -965,6 +1376,78 @@ def create_app(
       </table>
     </div>
   </section>
+
+  <section id="panel-sentinel" class="tab-panel">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+        <h2 style="margin:0;">Continuous Cross-Repo Drift Sentinel (P1 Block vs. Re-Attestation PR Bundle)</h2>
+        <div class="btn-row" style="margin:0;">
+          <button type="button" class="b-blue" onclick="loadSentinelStatus()">Refresh Status</button>
+          <button type="button" class="b-warn" onclick="runSentinelScan()">Run Workspace Drift Scan</button>
+          <button type="button" class="b-purple" onclick="loadSentinelBundle()">Export Sentinel Bundle</button>
+        </div>
+      </div>
+      <div id="sentinel-kpis" class="kpi-row"></div>
+      <div style="overflow-x:auto;">
+        <table class="obs-table">
+          <thead>
+            <tr>
+              <th>Incident</th>
+              <th>Repo / Concept</th>
+              <th>Classification</th>
+              <th>Outcome</th>
+              <th>Human Approval</th>
+              <th>Receipt / SHA-256</th>
+            </tr>
+          </thead>
+          <tbody id="sentinel-incidents-tbody">
+            <tr><td colspan="6" style="color:var(--muted);">No sentinel incidents recorded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Governed Multi-Turn Agent Session Runtime (4-Plane Isolation)</h2>
+        <div class="btn-row">
+          <button type="button" class="b-ok" onclick="createDemoSession()">Start Governed Session</button>
+          <button type="button" class="b-blue" onclick="refreshActiveSession()">Inspect Session</button>
+          <button type="button" class="b-red" onclick="revokeActiveSession()">Revoke Mid-Session</button>
+          <button type="button" class="b-purple" onclick="loadSessionReceipts()">Export Ed25519 + Merkle Receipts</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <input id="sess-id-input" type="text" placeholder="Active Session ID (SESS-...)" style="width:210px;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12px;font-family:var(--mono);" />
+          <input id="sess-turn-question" type="text" value="What was Q3 Net Revenue by customer segment?" style="flex:1;min-width:220px;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12px;" />
+          <button type="button" class="b-ok" onclick="runSessionTurn()">Run Governed Turn</button>
+        </div>
+        <div id="sess-status-kpis" class="kpi-row"></div>
+        <div id="sess-planes-grid" class="kpi-row"></div>
+        <div id="sess-budget-bar" style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:10px;">No active session selected.</div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <button type="button" class="b-blue" onclick="surfaceSessionProposal()">Surface Proactive Proposal</button>
+          <input id="sess-correction-note" type="text" placeholder="Correction note for proposal..." style="flex:1;min-width:180px;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12px;" />
+        </div>
+        <div id="sess-proposals-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Universal Knowledge Federation (21-Repo / FTS5 + Ossie) &amp; Receipt Bundle</h2>
+        <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <input id="fed-query-input" type="text" value="NeuroFlow-FM trait ICC benchmark" style="flex:1;min-width:180px;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12px;" />
+          <select id="fed-role-select" style="background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 8px;font-size:12px;">
+            <option value="research_analyst">research_analyst (org-us)</option>
+            <option value="finance_analyst">finance_analyst (org-us)</option>
+            <option value="ml_engineer">ml_engineer (org-us)</option>
+            <option value="executive">executive (org-us)</option>
+          </select>
+          <button type="button" class="b-blue" onclick="runFederatedKnowledgeQuery()">Federated Query</button>
+          <button type="button" class="b-ok" onclick="refreshObservatorySummary()">Refresh 21-Repo Observatory</button>
+        </div>
+        <pre id="sentinel-out">Open the Drift Sentinel &amp; Session Runtime tab to inspect live drift incidents, governed multi-turn sessions, Ed25519/Merkle traceparent receipts, and 21-repo knowledge federation.</pre>
+      </div>
+    </div>
+  </section>
 </main>
 <script>
 const CASES = {
@@ -974,13 +1457,19 @@ const CASES = {
   epistemic_attack: {concept_id:'concept.silicon_simulated_efficiency', user_id:'leo', role:'hardware_engineer', org_id:'org-us', requested_epistemic_label:'measured'}
 };
 function switchTab(tab) {
+  const isStudio = tab === 'studio';
   const isObs = tab === 'observatory';
-  document.getElementById('tab-studio').classList.toggle('active', !isObs);
+  const isSen = tab === 'sentinel';
+  document.getElementById('tab-studio').classList.toggle('active', isStudio);
   document.getElementById('tab-observatory').classList.toggle('active', isObs);
-  document.getElementById('panel-studio').classList.toggle('active', !isObs);
+  document.getElementById('tab-sentinel').classList.toggle('active', isSen);
+  document.getElementById('panel-studio').classList.toggle('active', isStudio);
   document.getElementById('panel-observatory').classList.toggle('active', isObs);
+  document.getElementById('panel-sentinel').classList.toggle('active', isSen);
   if (isObs) {
     loadObservatory();
+  } else if (isSen) {
+    loadSentinelPanel();
   }
 }
 function addKpiPill(parent, text, cls) {
@@ -1141,6 +1630,169 @@ async function runHitlFlow() {
   document.getElementById('out').textContent = JSON.stringify({proposal:rev, dpo_export:dpo}, null, 2);
   await refreshReceipts(); await refreshHealth();
 }
+async function loadSentinelStatus() {
+  const kpisEl = document.getElementById('sentinel-kpis');
+  const tbody = document.getElementById('sentinel-incidents-tbody');
+  const st = await (await fetch('/v1/sentinel/status')).json();
+  const incData = await (await fetch('/v1/sentinel/incidents')).json();
+  kpisEl.replaceChildren();
+  addKpiPill(kpisEl, `Status: ${st.status || 'ok'}`, st.status === 'ok' ? 'ok' : 'bad');
+  addKpiPill(kpisEl, `Mesh v${st.mesh_version || '4.0.0'}`, 'accent');
+  addKpiPill(kpisEl, `Scans: ${st.total_scans || 0}`, '');
+  addKpiPill(kpisEl, `Incidents: ${st.total_incidents || 0}`, (st.total_incidents || 0) > 0 ? 'bad' : 'ok');
+  addKpiPill(kpisEl, `P1 Blocks: ${st.p1_blocks || 0}`, (st.p1_blocks || 0) > 0 ? 'bad' : 'ok');
+  addKpiPill(kpisEl, `Re-Attestation PR Bundles: ${st.reattestation_bundles || 0}`, 'accent');
+  addKpiPill(kpisEl, `Merkle: ${String(st.merkle_root || '').slice(0, 12)}…`, st.chain_verified ? 'ok' : 'bad');
+  tbody.replaceChildren();
+  const items = incData.incidents || [];
+  if (items.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.textContent = 'No sentinel incidents recorded yet. Run Workspace Drift Scan to verify.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+  for (const inc of items) {
+    const tr = document.createElement('tr');
+    appendCell(tr, inc.incident_id || '', 'obs-code');
+    appendCell(tr, `${inc.repo || ''} · ${inc.concept_id || ''}`, 'obs-code');
+    appendCell(tr, `${inc.classification || ''} (${(inc.regression_codes || []).join(', ') || 'none'})`, 'obs-code');
+    const outTd = document.createElement('td');
+    const outBadge = document.createElement('span');
+    const isP1 = inc.outcome === 'P1_GOVERNANCE_BLOCK';
+    outBadge.className = 'badge ' + (isP1 ? 'badge-bad' : 'badge-ok');
+    outBadge.textContent = inc.outcome || '';
+    outTd.appendChild(outBadge);
+    tr.appendChild(outTd);
+    appendCell(tr, inc.requires_human_approval ? 'REQUIRED' : 'AUTO', 'obs-code');
+    appendCell(tr, String(inc.receipt_hash || inc.actual_sha256 || '').slice(0, 16) + '…', 'obs-code');
+    tbody.appendChild(tr);
+  }
+}
+async function runSentinelScan() {
+  const res = await (await fetch('/v1/sentinel/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({include_provenance:true})})).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+  await loadSentinelStatus(); await refreshReceipts();
+}
+async function loadSentinelBundle() {
+  const res = await (await fetch('/v1/sentinel/bundle?include_provenance=true')).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+}
+function renderSessionView(sess) {
+  if (!sess || !sess.session_id) return;
+  document.getElementById('sess-id-input').value = sess.session_id;
+  const kpis = document.getElementById('sess-status-kpis');
+  kpis.replaceChildren();
+  addKpiPill(kpis, `Session: ${sess.session_id}`, 'accent');
+  addKpiPill(kpis, sess.revoked ? 'REVOKED' : 'ACTIVE', sess.revoked ? 'bad' : 'ok');
+  addKpiPill(kpis, `Authority: ${sess.last_authority_status || 'VERIFIED'}`, sess.last_authority_status === 'DENIED' ? 'bad' : 'ok');
+  addKpiPill(kpis, `Turns: ${sess.turn_count || 0}`, '');
+  addKpiPill(kpis, `traceparent: ${String(sess.traceparent || '').slice(0, 20)}…`, '');
+  addKpiPill(kpis, `Merkle: ${String(sess.merkle_root || '').slice(0, 12)}…`, 'ok');
+
+  const planesEl = document.getElementById('sess-planes-grid');
+  planesEl.replaceChildren();
+  for (const [pname, p] of Object.entries(sess.planes || {})) {
+    const lbl = `${pname}: ${p.access_mode} (${p.item_count} items${p.rows_redacted ? ', REDACTED' : ''})`;
+    addKpiPill(planesEl, lbl, p.rows_redacted ? 'bad' : 'accent');
+  }
+  const b = sess.attention_budget || {};
+  document.getElementById('sess-budget-bar').textContent =
+    `Attention Budget: ${b.used_in_session || 0}/${b.max_proposals_per_session || 5} used · remaining=${b.remaining ?? 0} · deduped=${b.deduplicated_suppressions || 0} · paused=${Boolean(b.proactive_paused)}`;
+
+  const propList = document.getElementById('sess-proposals-list');
+  propList.replaceChildren();
+  for (const p of (sess.proposals || [])) {
+    const row = document.createElement('div');
+    row.className = 'receipt-item';
+    const hdr = document.createElement('div');
+    hdr.textContent = `${p.proposal_id} [${p.status}] ${p.concept_id}: ${p.what_changed}`;
+    row.appendChild(hdr);
+    const btnRow = document.createElement('div');
+    btnRow.className = 'btn-row';
+    btnRow.style.marginTop = '6px';
+    btnRow.style.marginBottom = '0';
+    for (const act of ['correct', 'dismiss', 'defer', 'stop']) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = act === 'stop' ? 'b-red' : (act === 'correct' ? 'b-ok' : 'b-blue');
+      btn.textContent = act;
+      btn.onclick = () => controlSessionProposal(p.proposal_id, act);
+      btnRow.appendChild(btn);
+    }
+    row.appendChild(btnRow);
+    propList.appendChild(row);
+  }
+}
+async function createDemoSession() {
+  const sess = await (await fetch('/v1/sessions', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({user_id:'alice', role:'finance_analyst', org_id:'org-us', attention_budget_max:5})})).json();
+  renderSessionView(sess);
+  document.getElementById('sentinel-out').textContent = JSON.stringify(sess, null, 2);
+  await refreshReceipts();
+}
+async function refreshActiveSession() {
+  const sid = document.getElementById('sess-id-input').value.trim();
+  if (!sid) return;
+  const sess = await (await fetch(`/v1/sessions/${encodeURIComponent(sid)}`)).json();
+  renderSessionView(sess);
+  document.getElementById('sentinel-out').textContent = JSON.stringify(sess, null, 2);
+}
+async function runSessionTurn() {
+  const sid = document.getElementById('sess-id-input').value.trim();
+  if (!sid) return;
+  const question = document.getElementById('sess-turn-question').value;
+  const res = await (await fetch(`/v1/sessions/${encodeURIComponent(sid)}/turns`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question})})).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+  await refreshActiveSession(); await refreshReceipts();
+}
+async function revokeActiveSession() {
+  const sid = document.getElementById('sess-id-input').value.trim();
+  if (!sid) return;
+  const res = await (await fetch(`/v1/sessions/${encodeURIComponent(sid)}/revoke`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reason:'revoked_from_studio'})})).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+  await refreshActiveSession(); await refreshReceipts();
+}
+async function surfaceSessionProposal() {
+  const sid = document.getElementById('sess-id-input').value.trim();
+  if (!sid) return;
+  const res = await (await fetch(`/v1/sessions/${encodeURIComponent(sid)}/proposals`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({concept_id:'concept.net_revenue', origin:'ENABLED_SIGNAL', signal_key:'rev_variance', what_changed:'Q3 Net Revenue variance threshold exceeded (+4.2%)', source_ref:'studio-signal', facts:['Q3 net revenue = $4.2M'], inferences:['Verify enterprise credit memos before period close'], next_safe_step:'Review attested Net Revenue breakdown'})})).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+  await refreshActiveSession(); await refreshReceipts();
+}
+async function controlSessionProposal(proposalId, action) {
+  const sid = document.getElementById('sess-id-input').value.trim();
+  if (!sid) return;
+  const note = document.getElementById('sess-correction-note').value;
+  const res = await (await fetch(`/v1/sessions/${encodeURIComponent(sid)}/proposals/${encodeURIComponent(proposalId)}/control`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, note, defer_turns:1, scope:'signal'})})).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+  await refreshActiveSession(); await refreshReceipts();
+}
+async function loadSessionReceipts() {
+  const sid = document.getElementById('sess-id-input').value.trim();
+  if (!sid) return;
+  const res = await (await fetch(`/v1/sessions/${encodeURIComponent(sid)}/receipts`)).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+}
+async function runFederatedKnowledgeQuery() {
+  const q = document.getElementById('fed-query-input').value;
+  const role = document.getElementById('fed-role-select').value;
+  const res = await (await fetch(`/v1/knowledge/federated-query?q=${encodeURIComponent(q)}&role=${encodeURIComponent(role)}`)).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
+async function refreshObservatorySummary() {
+  const res = await (await fetch('/v1/workspace/observatory')).json();
+  document.getElementById('sentinel-out').textContent = JSON.stringify(res, null, 2);
+}
+async function loadSentinelPanel() {
+  await loadSentinelStatus();
+  const listRes = await (await fetch('/v1/sessions')).json();
+  if (listRes.sessions && listRes.sessions.length > 0 && !document.getElementById('sess-id-input').value.trim()) {
+    renderSessionView(listRes.sessions[0]);
+  }
+}
 refreshHealth(); refreshReceipts();
 </script></body></html>"""
 
@@ -1150,6 +1802,8 @@ refreshHealth(); refreshReceipts();
     app.state.healing = healing
     app.state.proposals = proposals
     app.state.sentinel = sentinel
+    app.state.sessions = sessions
+    app.state.federated_knowledge = federated_knowledge
     app.state.workspace_root = default_workspace_root
     return app
 

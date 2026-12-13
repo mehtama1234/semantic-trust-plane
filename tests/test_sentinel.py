@@ -119,7 +119,7 @@ def test_sentinel_clean_scan_and_cli_exit_zero(tmp_path: Path, capsys: pytest.Ca
 
     assert report.schema == "semantic-trust-plane.sentinel-scan.v1"
     assert report.repos_scanned == 1
-    assert report.concepts_checked == 10
+    assert report.concepts_checked == 14
     assert report.drifted_concepts == 0
     assert report.p1_block_count == 0
     assert report.reattestation_bundle_count == 0
@@ -494,7 +494,7 @@ def test_sentinel_http_api_endpoints_and_offline_bundle_verification(tmp_path: P
     status_resp = client.get("/v1/sentinel/status")
     assert status_resp.status_code == 200
     status_body = status_resp.json()
-    assert status_body["mesh_version"] == "3.0.0"
+    assert status_body["mesh_version"] == "4.0.0"
     assert status_body["chain_verified"] is True
 
     bad_resp = client.post(

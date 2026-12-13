@@ -14,7 +14,7 @@ from .crypto_provenance import (
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import verify_attestation
 
-MESH_VERSION = "3.0.0"
+MESH_VERSION = "4.0.0"
 
 
 def _discover_okf_repos(ws_root: Path) -> list[Path]:
@@ -46,6 +46,7 @@ def collect_workspace_observatory(
         )
 
     repo_dirs = _discover_okf_repos(ws_root)
+    local_okf_repo_names = {r.name for r in repo_dirs}
     repos_list: list[dict[str, Any]] = []
     total_concepts = 0
     total_verified = 0
@@ -55,10 +56,6 @@ def collect_workspace_observatory(
 
     for repo_dir in repo_dirs:
         repo_error: str | None = None
-        concepts_entries: list[dict[str, Any]] = []
-        epistemic_classes_set: set[str] = set()
-        execution_boundaries_set: set[str] = set()
-        verified_count = 0
 
         try:
             catalog = load_okf_catalog(repo_dir)
@@ -68,6 +65,9 @@ def collect_workspace_observatory(
                 {
                     "repo": repo_dir.name,
                     "path": str(repo_dir),
+                    "host_repo": repo_dir.name,
+                    "pack_mode": "local",
+                    "fixture_index": None,
                     "concepts_count": 0,
                     "verified_count": 0,
                     "all_verified": False,
@@ -82,11 +82,37 @@ def collect_workspace_observatory(
         if not catalog:
             continue
 
+        # Partition concepts into local vs centralized_fixture buckets by source_repo
+        buckets: dict[str, dict[str, Any]] = {}
         for concept in sorted(catalog.values(), key=lambda c: c.concept_id):
+            is_centralized = bool(
+                concept.source_repo
+                and concept.source_repo != repo_dir.name
+                and concept.source_repo not in local_okf_repo_names
+            )
+            target_repo = concept.source_repo if is_centralized else repo_dir.name
+            assert target_repo is not None
+            if target_repo not in buckets:
+                buckets[target_repo] = {
+                    "repo": target_repo,
+                    "path": str(repo_dir),
+                    "host_repo": repo_dir.name,
+                    "pack_mode": "centralized_fixture" if is_centralized else "local",
+                    "fixture_index": concept.fixture_index if is_centralized else None,
+                    "concepts": [],
+                    "verified_count": 0,
+                    "epistemic_classes": set(),
+                    "execution_boundaries": set(),
+                    "error": None,
+                }
+            bucket = buckets[target_repo]
+            if is_centralized and bucket["fixture_index"] is None and concept.fixture_index:
+                bucket["fixture_index"] = concept.fixture_index
+
             ep_class = concept.epistemic_class
             ex_boundary = concept.execution_boundary
-            epistemic_classes_set.add(ep_class)
-            execution_boundaries_set.add(ex_boundary)
+            bucket["epistemic_classes"].add(ep_class)
+            bucket["execution_boundaries"].add(ex_boundary)
             epistemic_distribution[ep_class] = epistemic_distribution.get(ep_class, 0) + 1
             execution_boundary_distribution[ex_boundary] = (
                 execution_boundary_distribution.get(ex_boundary, 0) + 1
@@ -103,14 +129,14 @@ def collect_workspace_observatory(
                 expected_sha = concept.attestation_sha256
                 actual_sha = ""
                 reason = f"Verification error: {exc}"
-                if repo_error is None:
-                    repo_error = str(exc)
+                if bucket["error"] is None:
+                    bucket["error"] = str(exc)
 
             if verified:
-                verified_count += 1
+                bucket["verified_count"] += 1
 
             status = "VERIFIED" if verified else "DRIFT_BLOCKED"
-            concepts_entries.append(
+            bucket["concepts"].append(
                 {
                     "concept_id": concept.concept_id,
                     "title": concept.title,
@@ -119,6 +145,8 @@ def collect_workspace_observatory(
                     "ossie_metric": concept.ossie_metric,
                     "epistemic_class": ep_class,
                     "execution_boundary": ex_boundary,
+                    "source_repo": concept.source_repo,
+                    "fixture_index": concept.fixture_index,
                     "expected_sha256": expected_sha,
                     "actual_sha256": actual_sha,
                     "doc_sha256": concept.doc_sha256,
@@ -129,32 +157,40 @@ def collect_workspace_observatory(
             )
             okf_attestations.append(
                 {
-                    "concept_id": f"{repo_dir.name}:{concept.concept_id}",
+                    "concept_id": f"{target_repo}:{concept.concept_id}",
                     "okf_sha256": concept.doc_sha256,
                     "ossie_sha256": actual_sha or expected_sha,
                 }
             )
 
-        total_concepts += len(concepts_entries)
-        total_verified += verified_count
-        repo_all_verified = (
-            repo_error is None
-            and len(concepts_entries) > 0
-            and verified_count == len(concepts_entries)
-        )
-        repos_list.append(
-            {
-                "repo": repo_dir.name,
-                "path": str(repo_dir),
-                "concepts_count": len(concepts_entries),
-                "verified_count": verified_count,
-                "all_verified": repo_all_verified,
-                "error": repo_error,
-                "epistemic_classes": sorted(epistemic_classes_set),
-                "execution_boundaries": sorted(execution_boundaries_set),
-                "concepts": concepts_entries,
-            }
-        )
+        for bucket in buckets.values():
+            c_entries = bucket["concepts"]
+            v_count = bucket["verified_count"]
+            total_concepts += len(c_entries)
+            total_verified += v_count
+            repo_all_verified = (
+                bucket["error"] is None
+                and len(c_entries) > 0
+                and v_count == len(c_entries)
+            )
+            repos_list.append(
+                {
+                    "repo": bucket["repo"],
+                    "path": bucket["path"],
+                    "host_repo": bucket["host_repo"],
+                    "pack_mode": bucket["pack_mode"],
+                    "fixture_index": bucket["fixture_index"],
+                    "concepts_count": len(c_entries),
+                    "verified_count": v_count,
+                    "all_verified": repo_all_verified,
+                    "error": bucket["error"],
+                    "epistemic_classes": sorted(bucket["epistemic_classes"]),
+                    "execution_boundaries": sorted(bucket["execution_boundaries"]),
+                    "concepts": c_entries,
+                }
+            )
+
+    repos_list.sort(key=lambda r: (str(r["repo"]), str(r["path"])))
 
     repos_audited = len(repos_list)
     repos_all_verified = sum(1 for r in repos_list if r["all_verified"])

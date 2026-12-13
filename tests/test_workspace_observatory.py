@@ -131,8 +131,8 @@ def _make_synthetic_workspace(tmp_path: Path, *, include_broken_repo: bool = Fal
 
 
 def test_package_backwards_compatibility_and_mesh_version() -> None:
-    assert semantic_trust_plane.__version__ == "3.0.0"
-    assert MESH_VERSION == "3.0.0"
+    assert semantic_trust_plane.__version__ == "4.0.0"
+    assert MESH_VERSION == "4.0.0"
 
 
 def test_workspace_observatory_live_workspace_all_okf_repos_zero_drift() -> None:
@@ -149,14 +149,14 @@ def test_workspace_observatory_live_workspace_all_okf_repos_zero_drift() -> None
     body = resp.json()
 
     assert body["schema"] == "semantic-trust-plane.workspace-observatory.v1"
-    assert body["mesh_version"] == "3.0.0"
+    assert body["mesh_version"] == "4.0.0"
     assert isinstance(body["generated_utc"], str) and "T" in body["generated_utc"]
     assert Path(body["workspace_root"]).resolve() == WORKSPACE_ROOT.resolve()
 
     summary = body["summary"]
-    assert summary["repos_audited"] >= 17
+    assert summary["repos_audited"] >= 21
     assert summary["repos_all_verified"] == summary["repos_audited"]
-    assert summary["total_concepts"] >= 26
+    assert summary["total_concepts"] >= 30
     assert summary["total_verified"] == summary["total_concepts"]
     assert summary["all_verified"] is True
 
@@ -222,8 +222,8 @@ def test_workspace_observatory_include_provenance_offline_ed25519_and_cosign(tmp
     resp = client.get("/v1/workspace/observatory", params={"include_provenance": "true"})
     assert resp.status_code == 200
     body = resp.json()
-    assert body["mesh_version"] == "3.0.0"
-    assert body["summary"]["repos_audited"] == 2
+    assert body["mesh_version"] == "4.0.0"
+    assert body["summary"]["repos_audited"] == 6
     assert body["summary"]["all_verified"] is True
 
     prov = body["provenance"]
@@ -296,9 +296,9 @@ def test_workspace_observatory_per_repo_error_isolation(tmp_path: Path) -> None:
     assert resp.status_code == 200
     body: dict[str, Any] = resp.json()
 
-    assert body["summary"]["repos_audited"] == 3
+    assert body["summary"]["repos_audited"] == 7
     assert body["summary"]["all_verified"] is False
-    assert body["summary"]["repos_all_verified"] == 2
+    assert body["summary"]["repos_all_verified"] == 6
 
     by_repo = {r["repo"]: r for r in body["repos"]}
     assert by_repo["repo-alpha"]["all_verified"] is True
@@ -318,8 +318,8 @@ def test_observatory_collector_single_repo_fallback(tmp_path: Path) -> None:
     shutil.copytree(REPO_ROOT / "ossie", single / "ossie")
 
     snap = collect_workspace_observatory(single)
-    assert snap["mesh_version"] == "3.0.0"
-    assert snap["summary"]["repos_audited"] == 1
+    assert snap["mesh_version"] == "4.0.0"
+    assert snap["summary"]["repos_audited"] == 5
     assert snap["summary"]["all_verified"] is True
 
 

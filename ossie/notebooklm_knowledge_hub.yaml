@@ -1,0 +1,55 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "notebooklm_knowledge_hub"
+domain: "notebooklm_knowledge_hub"
+owner: "knowledge-hub-curator@enterprise.local"
+base_table: "fact_notebooklm_catalog"
+freshness_column: "updated_at"
+
+incompatible_comparisons:
+  - pair: ["cleanup_candidate", "active-workstream"]
+    reason: "Empty or unverified cleanup_candidate notebooks must never be merged or ranked alongside active-workstream synthesized notebooks."
+
+dimensions:
+  repo:
+    sql: "fact_notebooklm_catalog.repo"
+    type: "string"
+    allowed_values:
+      - "ai-for-sciences-gh"
+      - "ai-hardware-analysis"
+      - "frontier-ai-llm-systems"
+      - "math-physics-foundations"
+      - "finance-ma-markets-adtech"
+      - "leadership-ops-communication"
+  subfolder:
+    sql: "fact_notebooklm_catalog.subfolder"
+    type: "string"
+  subtheme:
+    sql: "fact_notebooklm_catalog.subtheme"
+    type: "string"
+  tier:
+    sql: "fact_notebooklm_catalog.tier"
+    type: "string"
+    allowed_values: ["mega", "mid", "small"]
+  status:
+    sql: "fact_notebooklm_catalog.status"
+    type: "string"
+    allowed_values: ["active-workstream", "synthesized", "cleanup_candidate"]
+  org_id:
+    sql: "fact_notebooklm_catalog.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "active_or_synthesized_only"
+    sql: "fact_notebooklm_catalog.status IN ('active-workstream', 'synthesized')"
+
+metrics:
+  synthesized_notebooks_count:
+    description: "Count of active-workstream and synthesized NotebookLM notebooks in notebooks_master.yaml (810 notebooks, 13,044 sources), isolated from cleanup_candidate rows."
+    sql: "SUM(fact_notebooklm_catalog.notebook_count)"
+    unit: "NOTEBOOKS"
+  synthesized_sources_count:
+    description: "Total indexed sources across active-workstream and synthesized notebooks."
+    sql: "SUM(fact_notebooklm_catalog.source_count)"
+    unit: "SOURCES"

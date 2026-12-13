@@ -1,0 +1,46 @@
+version: "1.0"
+standard: "apache-ossie"
+model: "neuro_foundation_benchmarks"
+domain: "neuro_foundation_benchmarks"
+owner: "neuroflow-principal-scientist@research.local"
+base_table: "fact_neuroflow_benchmarks"
+freshness_column: "updated_at"
+
+incompatible_comparisons:
+  - pair: ["subject_leaky_split", "subject_disjoint_split"]
+    reason: "Subject-leaky splits leak subject identity across train/eval folds and must never be compared against strict subject_disjoint_split benchmarks."
+
+dimensions:
+  dataset_id:
+    sql: "fact_neuroflow_benchmarks.dataset_id"
+    type: "string"
+  split_policy:
+    sql: "fact_neuroflow_benchmarks.split_policy"
+    type: "string"
+    allowed_values:
+      - "subject_disjoint_split"
+      - "chronological_75_25_tail"
+      - "multi_visit_cross_session"
+      - "subject_leaky_split"
+  subspace:
+    sql: "fact_neuroflow_benchmarks.subspace"
+    type: "string"
+    allowed_values: ["trait", "state", "cross_visit"]
+  org_id:
+    sql: "fact_neuroflow_benchmarks.org_id"
+    type: "string"
+    rls_key: true
+
+default_filters:
+  - name: "subject_disjoint_required"
+    sql: "fact_neuroflow_benchmarks.subject_disjoint = 1"
+  - name: "simulated_benchmark_only"
+    sql: "fact_neuroflow_benchmarks.epistemic_class = 'simulated'"
+  - name: "exclude_subject_leaky_split"
+    sql: "fact_neuroflow_benchmarks.split_policy != 'subject_leaky_split'"
+
+metrics:
+  trait_subspace_icc_2_1:
+    description: "NeuroFlow-FM TD-fNIRS + EEG trait-subspace ICC(2,1) benchmark under strict subject_disjoint_split (0.997 trait vs 0.036 state; ds006545 0.656). Strictly simulated; never measured clinical evidence."
+    sql: "ROUND(MAX(fact_neuroflow_benchmarks.icc_2_1), 3)"
+    unit: "ICC(2,1)"

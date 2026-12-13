@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import os
 import sys
@@ -10,6 +11,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .action_contracts import ActionContractManager
+from .agent_runtime import SessionRuntimeManager, verify_session_receipt_bundle
 from .attest import governed_attest_concept
 from .dbt_importer import import_dbt_schema
 from .diff import diff_ossie_files
@@ -21,6 +23,7 @@ from .ledger import ReceiptLedger, verify_audit_bundle
 from .mcp_server import SemanticTrustMCPServer
 from .models import FederatedQueryRequest, FederatedSubQuery, Principal, QueryRequest
 from .nl_router import resolve_nl_question
+from .observatory import collect_workspace_observatory
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import load_ossie_model
 from .preflight import run_production_preflight
@@ -195,6 +198,73 @@ def main(argv: list[str] | None = None) -> int:
     sen_report.add_argument("--incident-id", required=True, help="Sentinel incident ID (e.g. SENT-0001)")
     sen_report.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger path")
 
+    sess = sub.add_parser("session", help="Governed multi-turn agent session runtime (4-plane isolation & receipts)")
+    sess.add_argument("--state-db", type=Path, default=None, help="Optional SQLite session state DB path")
+    sess.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger DB path")
+    sess_sub = sess.add_subparsers(dest="session_command", required=True)
+
+    sess_start = sess_sub.add_parser("start", help="Start a new governed agent session")
+    sess_start.add_argument("--user", required=True)
+    sess_start.add_argument("--role", required=True)
+    sess_start.add_argument("--org", required=True)
+    sess_start.add_argument("--cross-org", action="store_true")
+    sess_start.add_argument("--purpose", default="analytics")
+    sess_start.add_argument("--budget", type=int, default=5)
+    sess_start.add_argument("--per-turn-budget", type=int, default=2)
+    sess_start.add_argument("--traceparent", default=None)
+    sess_start.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
+    sess_start.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
+
+    sess_list = sess_sub.add_parser("list", help="List persisted governed sessions")
+    sess_list.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
+    sess_list.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
+
+    sess_inspect = sess_sub.add_parser("inspect", help="Inspect a governed session and its 4 memory planes")
+    sess_inspect.add_argument("--session-id", required=True)
+    sess_inspect.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
+    sess_inspect.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
+
+    sess_turn = sess_sub.add_parser("turn", help="Execute a governed turn with per-turn authority re-check")
+    sess_turn.add_argument("--session-id", required=True)
+    sess_turn.add_argument("--question", default=None)
+    sess_turn.add_argument("--concept", default=None)
+    sess_turn.add_argument("--role", default=None)
+    sess_turn.add_argument("--org", default=None)
+    sess_turn.add_argument("--user", default=None)
+    sess_turn.add_argument("--cross-org", action="store_true", default=None)
+    sess_turn.add_argument("--group-by", nargs="*", default=[])
+    sess_turn.add_argument("--filter", action="append", default=[], help="key=value filter")
+    sess_turn.add_argument("--epistemic-label", default=None)
+    sess_turn.add_argument("--traceparent", default=None)
+    sess_turn.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
+    sess_turn.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
+
+    sess_revoke = sess_sub.add_parser("revoke", help="Revoke session or principal authority mid-session")
+    sess_revoke.add_argument("--session-id", required=True)
+    sess_revoke.add_argument("--user", default=None)
+    sess_revoke.add_argument("--role", default=None)
+    sess_revoke.add_argument("--org", default=None)
+    sess_revoke.add_argument("--reason", default="revoked_mid_session")
+    sess_revoke.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
+    sess_revoke.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
+
+    sess_ctrl = sess_sub.add_parser("control", help="Apply correct|dismiss|defer|stop control to a session proposal")
+    sess_ctrl.add_argument("--session-id", required=True)
+    sess_ctrl.add_argument("--proposal-id", required=True)
+    sess_ctrl.add_argument("--action", required=True, choices=["correct", "dismiss", "defer", "stop"])
+    sess_ctrl.add_argument("--actor-id", default=None)
+    sess_ctrl.add_argument("--note", default="")
+    sess_ctrl.add_argument("--defer-turns", type=int, default=1)
+    sess_ctrl.add_argument("--scope", default="signal", choices=["signal", "session"])
+    sess_ctrl.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
+    sess_ctrl.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
+
+    sess_rcpt = sess_sub.add_parser("receipts", help="Export and optionally verify Ed25519 + Merkle session receipts")
+    sess_rcpt.add_argument("--session-id", required=True)
+    sess_rcpt.add_argument("--verify", action="store_true")
+    sess_rcpt.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
+    sess_rcpt.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
+
     args = parser.parse_args(argv)
 
     if args.command == "verify":
@@ -229,63 +299,83 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "audit-workspace":
         workspace_root = args.root.resolve()
-        conn = init_warehouse(":memory:")
+        obs = collect_workspace_observatory(workspace_root, include_provenance=False)
         repo_reports = []
-        total_concepts = 0
-        total_verified = 0
-        for child in sorted(workspace_root.iterdir()):
-            if not child.is_dir() or not (child / "okf").is_dir():
-                continue
-            eng = SemanticTrustEngine(child, conn)
-            checks = eng.verify_all_attestations()
-            if not checks:
-                continue
-            verified_count = sum(1 for c in checks if c.verified)
-            total_concepts += len(checks)
-            total_verified += verified_count
+        for repo_entry in obs["repos"]:
+            concepts_detail = list(repo_entry.get("concepts", []))
+            checks = [
+                {
+                    "concept_id": c["concept_id"],
+                    "ossie_model": c["ossie_model"],
+                    "expected_sha256": c["expected_sha256"],
+                    "actual_sha256": c["actual_sha256"],
+                    "verified": c["verified"],
+                    "reason": c["reason"],
+                }
+                for c in concepts_detail
+            ]
             repo_reports.append(
                 {
-                    "repo": child.name,
-                    "concepts": len(checks),
-                    "verified": verified_count,
-                    "all_verified": verified_count == len(checks),
-                    "checks": [asdict(c) for c in checks],
+                    "repo": repo_entry["repo"],
+                    "concepts": int(repo_entry["concepts_count"]),
+                    "verified": int(repo_entry["verified_count"]),
+                    "all_verified": bool(repo_entry["all_verified"]),
+                    "checks": checks,
+                    "pack_mode": repo_entry.get("pack_mode", "local"),
+                    "host_repo": repo_entry.get("host_repo", repo_entry["repo"]),
+                    "fixture_index": repo_entry.get("fixture_index"),
+                    "epistemic_classes": list(repo_entry.get("epistemic_classes", [])),
+                    "execution_boundaries": list(repo_entry.get("execution_boundaries", [])),
+                    "concepts_detail": concepts_detail,
                 }
             )
-        all_ok = total_concepts > 0 and total_verified == total_concepts
+        summary = obs["summary"]
+        total_concepts = int(summary["total_concepts"])
+        total_verified = int(summary["total_verified"])
+        all_ok = bool(summary["all_verified"])
         report_obj = {
+            "schema": obs["schema"],
+            "mesh_version": obs["mesh_version"],
             "workspace_root": str(workspace_root),
-            "repos_audited": len(repo_reports),
+            "repos_audited": int(summary["repos_audited"]),
             "total_concepts": total_concepts,
             "total_verified": total_verified,
             "all_verified": all_ok,
+            "epistemic_distribution": summary["epistemic_distribution"],
+            "execution_boundary_distribution": summary["execution_boundary_distribution"],
             "repos": repo_reports,
         }
         if args.html_out is not None:
             rows_html = []
             for rr in repo_reports:
-                for chk in rr["checks"]:
-                    st_color = "#22c55e" if chk["verified"] else "#ef4444"
-                    st_txt = "VERIFIED" if chk["verified"] else "DRIFT_BLOCKED"
+                pack_label = rr["pack_mode"]
+                if pack_label == "centralized_fixture":
+                    pack_label = f"centralized ({rr['host_repo']})"
+                for c in rr["concepts_detail"]:
+                    st_color = "#22c55e" if c["verified"] else "#ef4444"
+                    st_txt = "VERIFIED" if c["verified"] else "DRIFT_BLOCKED"
+                    sha_short = (c.get("actual_sha256") or c.get("expected_sha256") or "")[:16]
                     rows_html.append(
-                        f"<tr><td><strong>{rr['repo']}</strong></td>"
-                        f"<td><code>{chk['concept_id']}</code></td>"
-                        f"<td><code>{chk['ossie_model']}</code></td>"
-                        f"<td><code>{chk['actual_sha256'][:16]}…</code></td>"
+                        f"<tr><td><strong>{html.escape(str(rr['repo']))}</strong></td>"
+                        f"<td><code>{html.escape(str(pack_label))}</code></td>"
+                        f"<td><code>{html.escape(str(c['concept_id']))}</code></td>"
+                        f"<td><code>{html.escape(str(c.get('epistemic_class', 'measured')))}</code></td>"
+                        f"<td><code>{html.escape(str(c['ossie_model']))}</code></td>"
+                        f"<td><code>{html.escape(sha_short)}…</code></td>"
                         f"<td style='color:{st_color};font-weight:700'>{st_txt}</td></tr>"
                     )
             html_doc = (
                 "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-                "<title>Workspace OKF ↔ Apache Ossie Proof Report</title>"
-                "<style>body{font-family:system-ui,sans-serif;background:#0a0e14;color:#e6edf5;max-width:1100px;margin:2rem auto;padding:0 1rem;}"
+                "<title>Workspace OKF ↔ Apache Ossie Proof Report (v4.0.0)</title>"
+                "<style>body{font-family:system-ui,sans-serif;background:#0a0e14;color:#e6edf5;max-width:1180px;margin:2rem auto;padding:0 1rem;}"
                 "table{width:100%;border-collapse:collapse;margin-top:1rem;font-size:13px;}"
                 "th,td{padding:10px 12px;border-bottom:1px solid #243247;text-align:left;}"
                 "th{color:#38bdf8;font-family:ui-monospace,monospace;text-transform:uppercase;font-size:11px;}"
                 "code{font-family:ui-monospace,monospace;color:#c9d5e3;}</style></head><body>"
-                f"<h1>Workspace Zero-Drift Proof Report</h1>"
+                f"<h1>Workspace Zero-Drift Proof Report (v{html.escape(str(obs['mesh_version']))})</h1>"
                 f"<p><strong>{len(repo_reports)} Repositories Audited</strong> · "
                 f"<strong style='color:#22c55e'>{total_verified}/{total_concepts} OKF ↔ Apache Ossie SHA-256 Attestations Verified</strong></p>"
-                f"<table><thead><tr><th>Repository</th><th>OKF Concept</th><th>Apache Ossie Model</th><th>SHA-256</th><th>Status</th></tr></thead>"
+                f"<table><thead><tr><th>Repository</th><th>Pack Mode</th><th>OKF Concept</th><th>Epistemic</th><th>Apache Ossie Model</th><th>SHA-256</th><th>Status</th></tr></thead>"
                 f"<tbody>{''.join(rows_html)}</tbody></table></body></html>"
             )
             args.html_out.parent.mkdir(parents=True, exist_ok=True)
@@ -657,6 +747,105 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(out, indent=2))
                 return 0
         finally:
+            ledger.close()
+
+    if args.command == "session":
+        state_db, receipt_db = _resolve_cli_dbs(
+            args.repo_root,
+            getattr(args, "state_db", None),
+            getattr(args, "receipt_db", None),
+        )
+        fixtures_dir = args.repo_root.resolve() / "fixtures" / "knowledge_packs"
+        conn = init_warehouse(
+            ":memory:",
+            fixtures_dir=fixtures_dir if fixtures_dir.is_dir() else None,
+        )
+        ledger = ReceiptLedger(sqlite_path=receipt_db)
+        engine = SemanticTrustEngine(args.repo_root, conn, ledger=ledger)
+        mgr = SessionRuntimeManager(engine=engine, ledger=ledger, sqlite_path=state_db)
+        try:
+            if args.session_command == "start":
+                sess = mgr.create_session(
+                    user_id=args.user,
+                    role=args.role,
+                    org_id=args.org,
+                    allow_cross_org=args.cross_org,
+                    purpose=args.purpose,
+                    attention_budget_max=args.budget,
+                    max_proposals_per_turn=args.per_turn_budget,
+                    traceparent=args.traceparent,
+                )
+                print(json.dumps(sess.to_dict(), indent=2))
+                return 0
+
+            if args.session_command == "list":
+                items = mgr.list_sessions()
+                print(json.dumps({"count": len(items), "sessions": items}, indent=2))
+                return 0
+
+            if args.session_command == "inspect":
+                print(json.dumps(mgr.get_session(args.session_id), indent=2))
+                return 0
+
+            if args.session_command == "turn":
+                filters: dict[str, str] = {}
+                for item in args.filter:
+                    k, _, v = item.partition("=")
+                    filters[k.strip()] = v.strip()
+                res = mgr.execute_turn(
+                    args.session_id,
+                    question=args.question,
+                    concept_id=args.concept,
+                    user_id=args.user,
+                    role=args.role,
+                    org_id=args.org,
+                    allow_cross_org=args.cross_org,
+                    group_by=tuple(args.group_by),
+                    filters=filters,
+                    requested_epistemic_label=args.epistemic_label,
+                    traceparent=args.traceparent,
+                )
+                print(json.dumps(res, indent=2))
+                return 0 if res["decision"]["status"] == "VERIFIED" else 2
+
+            if args.session_command == "revoke":
+                res = mgr.revoke(
+                    args.session_id,
+                    user_id=args.user,
+                    role=args.role,
+                    org_id=args.org,
+                    reason=args.reason,
+                )
+                print(json.dumps(res, indent=2))
+                return 0
+
+            if args.session_command == "control":
+                res = mgr.control_proposal(
+                    args.session_id,
+                    args.proposal_id,
+                    args.action,
+                    actor_id=args.actor_id,
+                    note=args.note,
+                    defer_turns=args.defer_turns,
+                    scope=args.scope,
+                )
+                print(json.dumps(res, indent=2))
+                return 0
+
+            if args.session_command == "receipts":
+                bundle = mgr.export_session_receipts(args.session_id)
+                if args.verify:
+                    ok, msg = verify_session_receipt_bundle(bundle)
+                    bundle["verified"] = ok
+                    bundle["verification_message"] = msg
+                print(json.dumps(bundle, indent=2))
+                return 0 if (not args.verify or bundle.get("verified", False)) else 1
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        finally:
+            mgr.close()
+            conn.close()
             ledger.close()
 
     if args.command == "eval":
