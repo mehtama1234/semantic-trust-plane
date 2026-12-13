@@ -113,12 +113,15 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
     <span class="ev sourced"><i></i>sourced</span><span class="ev worked"><i></i>re-run here</span><span class="ev typed"><i></i>typed in</span><span class="ev conflict"><i></i>conflict</span><span class="ev unknown"><i></i>unknown</span>
   </p>
   <div class="scroll" style="margin-top:12px"><table class="stack" id="evTable"><thead><tr><th>Claim</th><th>Value</th><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div>
-  <h2 style="margin-top:44px">Honesty catches</h2>
+  <h2 style="margin-top:44px">Open items</h2>
   <div class="catch">
-    <article><span class="ev conflict"><i></i>conflict</span><h3 style="margin-top:10px">The gate covers 3 of 10 concepts</h3><p>README.md:13 says any change to OKF policies or Ossie models must pass the accuracy checks and red-team probes. The gate exercises net revenue, inventory at risk and gross margin only (eval_gate.py:48–199). The seven newer domains are covered by attestation (verify), not by accuracy or red-team checks.</p></article>
     <article><span class="ev conflict"><i></i>conflict</span><h3 style="margin-top:10px">Rule failures come back as HTTP 500</h3><p>A short rationale, a short signature meaning or an unauthorised reviewer raises ValueError or PermissionError (overrides.py:58, 98–103). The API does not catch them, so callers get 500 instead of 400 or 403. This studio checks those rules before sending.</p></article>
     <article><span class="ev unknown"><i></i>unknown</span><h3 style="margin-top:10px">No shared chain with the firewall yet</h3><p>The plane's ledger starts at “GENESIS” (ledger.py:27); the firewall's at 64 zeros (audit.py:16). A single receipt chain across both is not built.</p></article>
   </div>
+  <h3 style="margin-top:24px">Corrected</h3>
+  <ul class="steps" style="list-style:none">
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Gate coverage</strong><p>README.md:13 now says the accuracy checks and red-team probes exercise 3 of the 10 concepts (eval_gate.py:48–199); the rest are covered by attestation only.</p></div></li>
+  </ul>
 </section>
 
 <!-- APP -->

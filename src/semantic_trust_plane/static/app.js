@@ -339,7 +339,7 @@ const EV = [
   ['Locked accuracy checks', '3 of 3 pass', 'eval_gate.py:61, 81, 102 · re-run here', 'worked'],
   ['Red-team probes blocked', '6 of 6', 'eval_gate.py:126–203 · re-run here', 'worked'],
   ['Q3 net revenue, org-us', 'Enterprise 2.5M · SMB 1.7M', 'eval_gate.py:48–62 · re-run via /v1/ask', 'worked'],
-  ['Concepts the gate exercises', '3 of 10', 'eval_gate.py:48–199 (net revenue, inventory at risk, gross margin)', 'conflict'],
+  ['Concepts the gate exercises', '3 of 10', 'eval_gate.py:48–199 (net revenue, inventory at risk, gross margin) · README.md:13', 'sourced'],
   ['Net revenue freshness limit', '24 h', 'okf/finance/net_revenue.md:17', 'sourced'],
   ['Inventory-at-risk freshness limit', '12 h', 'okf/supply_chain/inventory_at_risk.md · GET /v1/concepts', 'sourced'],
   ['SQL dialects compiled', 'sqlite · duckdb · postgres · snowflake · bigquery', 'ossie_compiler.py:166–170', 'sourced'],
