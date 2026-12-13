@@ -10,7 +10,7 @@ Open semantic standards like OKF and Apache Ossie solve read-only analytics drif
 2. **Per-Request Authority & RLS**: Every query re-checks caller role, `org_id` Row-Level Security, and forbidden PII/compliance fields (`customer_email`, `tax_id`, `bank_account`) at runtime.
 3. **Calibrated Abstention**: Stale warehouse snapshots (exceeding OKF `max_staleness_hours`), unattested concepts, or unapproved dimensions trigger explicit `ABSTAINED` decisions with policy citations.
 4. **Tamper-Evident Receipts**: Every `VERIFIED`, `DENIED`, `ABSTAINED`, and `DRIFT_BLOCKED` decision is appended to a SHA-256 hash-chained ledger with offline tamper verification.
-5. **Locked-Exam + 6/6 Red-Team CI Gate**: Any change to OKF policies or Ossie models must pass golden accuracy checks and 6 adversarial probes (drift, RBAC escalation, RLS bypass, PII exfiltration, stale data, unattested concept) before shipping.
+5. **Locked-Exam + 6/6 Red-Team CI Gate**: Any change to OKF policies or Ossie models must keep zero drift (`verify`) and pass golden accuracy checks and 6 adversarial probes (drift, RBAC escalation, RLS bypass, PII exfiltration, stale data, unattested concept) before shipping. The accuracy checks and probes currently exercise 3 of the 10 concepts (net revenue, inventory at risk, gross margin); the other concepts are covered by attestation only.
 
 ## Architecture
 
