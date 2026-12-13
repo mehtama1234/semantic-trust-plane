@@ -25,6 +25,7 @@ from .okf_loader import load_okf_catalog
 from .ossie_compiler import load_ossie_model
 from .preflight import run_production_preflight
 from .self_healing import SelfHealingOrchestrator
+from .sentinel import DriftSentinel
 from .universal_adapters import export_adapter, import_adapter
 from .warehouse import init_warehouse
 
@@ -176,6 +177,23 @@ def main(argv: list[str] | None = None) -> int:
     ea.add_argument("--model", type=Path, required=True, help="Path to Apache Ossie YAML model")
     ea.add_argument("--concept", action="append", default=[], help="Optional concept_id(s) to include")
     ea.add_argument("--out", type=Path, default=None)
+
+    sen = sub.add_parser("sentinel", help="Continuous Cross-Repo Drift Sentinel & Auto-Remediation Engine")
+    sen_sub = sen.add_subparsers(dest="sentinel_command", required=True)
+
+    sen_scan = sen_sub.add_parser("scan", help="Scan workspace or single repository for OKF <-> Ossie drift")
+    sen_scan.add_argument("--root", type=Path, default=None, help="Workspace root directory (defaults to repo_root.parent)")
+    sen_scan.add_argument("--repo", type=Path, default=None, help="Optional single repository root to scan")
+    sen_scan.add_argument("--baseline-ref", default=None, help="Optional git baseline ref (e.g. HEAD or HEAD~1)")
+    sen_scan.add_argument("--out", type=Path, default=None, help="Optional JSON output path")
+    sen_scan.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger path")
+
+    sen_status = sen_sub.add_parser("status", help="Show Drift Sentinel ledger and incident summary")
+    sen_status.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger path")
+
+    sen_report = sen_sub.add_parser("report", help="Show stored Sentinel incident report and verification metadata")
+    sen_report.add_argument("--incident-id", required=True, help="Sentinel incident ID (e.g. SENT-0001)")
+    sen_report.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger path")
 
     args = parser.parse_args(argv)
 
@@ -567,6 +585,79 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(exported, end="")
         return 0
+
+    if args.command == "sentinel":
+        _, receipt_db = _resolve_cli_dbs(args.repo_root, None, getattr(args, "receipt_db", None))
+        ledger = ReceiptLedger(sqlite_path=receipt_db)
+        try:
+            sentinel = DriftSentinel(workspace_root=args.repo_root.parent, ledger=ledger)
+            if args.sentinel_command == "scan":
+                ws_root = args.root if args.root is not None else args.repo_root.parent
+                try:
+                    report = sentinel.scan(
+                        workspace_root=None if args.repo is not None else ws_root,
+                        repo_path=args.repo,
+                        baseline_ref=args.baseline_ref,
+                    )
+                except ValueError as exc:
+                    print(json.dumps({"error": str(exc)}, indent=2))
+                    return 1
+                report_dict = report.to_dict()
+                if args.out is not None:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(json.dumps(report_dict, indent=2), encoding="utf-8")
+                print(json.dumps(report_dict, indent=2))
+                if report.all_clean:
+                    return 0
+                if report.has_p1_blocks:
+                    return 1
+                return 2
+
+            if args.sentinel_command == "status":
+                st = sentinel.status()
+                out = {
+                    "chain_verified": st["chain_verified"],
+                    "merkle_root": st["merkle_root"],
+                    "total_incidents": st["total_incidents"],
+                    "p1_blocks": st["p1_blocks"],
+                    "reattestation_bundles": st["reattestation_bundles"],
+                    "latest_incidents": st["latest_incidents"],
+                }
+                print(json.dumps(out, indent=2))
+                return 0 if st["chain_verified"] else 1
+
+            if args.sentinel_command == "report":
+                chain_ok, chain_msg = ledger.verify_chain()
+                merkle_root = ledger.compute_merkle_root()
+                try:
+                    inc = sentinel.get_incident(args.incident_id)
+                except KeyError:
+                    print(
+                        json.dumps(
+                            {
+                                "found": False,
+                                "incident_id": args.incident_id,
+                                "chain_verified": chain_ok,
+                                "merkle_root": merkle_root,
+                                "error": f"Unknown sentinel incident_id: {args.incident_id}",
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 1
+                inc_dict = inc.to_dict()
+                out = {
+                    **inc_dict,
+                    "found": True,
+                    "chain_verified": chain_ok,
+                    "verification_message": chain_msg,
+                    "merkle_root": merkle_root,
+                    "incident": inc_dict,
+                }
+                print(json.dumps(out, indent=2))
+                return 0
+        finally:
+            ledger.close()
 
     if args.command == "eval":
         report = run_locked_eval_gate(args.repo_root)

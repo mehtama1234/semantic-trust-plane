@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -19,5 +21,37 @@ jobs:
         run: python -m semantic_trust_plane.cli verify
       - name: Run Meridian-style locked accuracy exam & 6/6 red-team gauntlet
         run: python -m semantic_trust_plane.cli eval
+      - name: Run 6-gate release preflight
+        run: python -m semantic_trust_plane.cli preflight
+      - name: Run Cross-Repo Drift Sentinel scan
+        run: python -m semantic_trust_plane.cli sentinel scan --repo .
       - name: Run full pytest suite
         run: pytest -v
+
+  live-warehouses:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: stp_ci_password
+          POSTGRES_DB: stp_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package, dev, and warehouse dependencies
+        run: pip install -e ".[dev,warehouses]"
+      - name: Run live Postgres 17 RLS & DuckDB Parquet CI tests
+        env:
+          SEMANTIC_POSTGRES_ADMIN_DSN: postgresql://postgres:stp_ci_password@localhost:5432/stp_ci
+        run: pytest -v tests/test_live_warehouses_ci.py

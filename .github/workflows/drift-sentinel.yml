@@ -1,0 +1,72 @@
+name: Cross-Repo Drift Sentinel
+
+"on":
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      run_eval:
+        description: "Run Meridian-style locked accuracy exam & 6/6 red-team gauntlet"
+        required: false
+        default: "true"
+        type: string
+      repo_root:
+        description: "Repository root to scan"
+        required: false
+        default: "."
+        type: string
+  push:
+    paths:
+      - "okf/**"
+      - "ossie/**"
+      - "src/semantic_trust_plane/sentinel.py"
+      - ".github/workflows/drift-sentinel.yml"
+  pull_request:
+    paths:
+      - "okf/**"
+      - "ossie/**"
+      - "src/semantic_trust_plane/sentinel.py"
+      - ".github/workflows/drift-sentinel.yml"
+
+jobs:
+  drift-sentinel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and dev dependencies
+        run: pip install -e ".[dev]"
+      - name: Run Drift Sentinel scan
+        id: sentinel_scan
+        shell: bash
+        run: |
+          TARGET_REPO="${{ inputs.repo_root || '.' }}"
+          set +e
+          python -m semantic_trust_plane.cli --repo-root "${TARGET_REPO}" sentinel scan --repo "${TARGET_REPO}" --out sentinel-report.json
+          SCAN_EXIT=$?
+          set -e
+          if [ -f sentinel-report.json ]; then
+            {
+              echo "## Cross-Repo Drift Sentinel Report"
+              echo '```json'
+              cat sentinel-report.json
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          exit "${SCAN_EXIT}"
+      - name: Upload Sentinel scan report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-report
+          path: sentinel-report.json
+          if-no-files-found: warn
+      - name: Run Meridian-style locked accuracy exam & 6/6 red-team gauntlet
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_eval == 'true' }}
+        run: |
+          TARGET_REPO="${{ inputs.repo_root || '.' }}"
+          python -m semantic_trust_plane.cli --repo-root "${TARGET_REPO}" eval

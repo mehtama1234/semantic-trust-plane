@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Semantic Trust Plane — OKF + Apache Ossie + SHA-256 + RLS</title>
+  <title>Semantic Trust Plane v3.0.0 — OKF + Apache Ossie + Drift Sentinel + RLS</title>
   <style>
     :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
     * { box-sizing:border-box; }
@@ -32,21 +32,21 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE</div>
-  <div class="pill">20/20 OKF↔Ossie SHA-256 Verified · 11 Repos · 6/6 Red-Team Blocked</div>
+  <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE <span style="color:var(--accent);font-family:var(--mono);font-size:12px;">v3.0.0</span></div>
+  <div class="pill">26/26 OKF↔Ossie SHA-256 Verified · 17 Repos · Drift Sentinel · 6/6 Red-Team Blocked</div>
 </header>
 <main>
   <section class="hero">
     <h1>Cryptographically Verifiable Enterprise Knowledge &amp; Semantic Control Plane</h1>
-    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, per-request Postgres 17 RLS, calibrated abstention, Merkle-root receipts, MCP tools, and a Meridian-style locked-exam CI gate. <a href="workspace-audit.html">View Live 11-Repo / 20-Concept Proof Report &rarr;</a></p>
+    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, autonomous <strong>Cross-Repo Drift Sentinel</strong> (Ed25519 + Cosign incident receipts), real Postgres 17 <code>NOBYPASSRLS</code> + DuckDB Parquet execution, calibrated abstention, Merkle-root receipts, MCP tools, and a Meridian-style locked-exam CI gate. <a href="workspace-audit.html">View Live 17-Repo / 26-Concept Proof Report &rarr;</a></p>
   </section>
 
   <div class="kpis">
-    <div class="kpi"><div class="kpi-l">Workspace Attestations</div><div class="kpi-v" style="color:var(--ok)">20 / 20</div></div>
-    <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">11 Repos</div></div>
+    <div class="kpi"><div class="kpi-l">Workspace Attestations</div><div class="kpi-v" style="color:var(--ok)">26 / 26</div></div>
+    <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">17 Repos</div></div>
     <div class="kpi"><div class="kpi-l">Red-Team Gauntlet</div><div class="kpi-v" style="color:var(--ok)">6 / 6 Blocked</div></div>
-    <div class="kpi"><div class="kpi-l">SQL Dialects</div><div class="kpi-v">5 Engines</div></div>
-    <div class="kpi"><div class="kpi-l">AI Platform Mesh</div><div class="kpi-v">Hop 6 Live</div></div>
+    <div class="kpi"><div class="kpi-l">SQL Dialects</div><div class="kpi-v">6 Engines</div></div>
+    <div class="kpi"><div class="kpi-l">Release / Mesh</div><div class="kpi-v">v3.0.0</div></div>
   </div>
 
   <div class="grid">
@@ -71,6 +71,26 @@
       </div>
       <pre id="sim-out"></pre>
     </div>
+  </div>
+
+  <div class="card">
+    <h2>Phase 3 Cross-Repo Drift Sentinel, Live Observatory &amp; Warehouse CI (v3.0.0)</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;margin-bottom:12px;">
+      <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+        <div style="color:var(--accent);font-weight:700">Autonomous Drift Sentinel</div>
+        <div style="color:var(--muted);margin-top:4px;">CLI: <code>trustplane sentinel scan|status|report</code><br/>API: <code>GET/POST /v1/sentinel/*</code><br/>CI: <code>.github/workflows/drift-sentinel.yml</code><br/>P1 Governance Block vs. Re-Attestation PR Bundle + Ed25519/Cosign receipts.</div>
+      </div>
+      <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+        <div style="color:var(--ok);font-weight:700">Live 17-Repo Observatory</div>
+        <div style="color:var(--muted);margin-top:4px;">Endpoint: <code>GET /v1/workspace/observatory</code><br/>26/26 OKF &harr; Ossie contracts verified across 17 repos (zero drift).<br/>6 newly onboarded flagship repos with strict epistemic &amp; safety bounds.</div>
+      </div>
+      <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+        <div style="color:var(--accent);font-weight:700">Postgres 17 RLS + DuckDB + PyPI/SBOM</div>
+        <div style="color:var(--muted);margin-top:4px;">CI: Postgres 17 <code>NOBYPASSRLS</code> + <code>SET LOCAL app.org_id</code> &amp; DuckDB Parquet.<br/>Release: <code>.github/workflows/release.yml</code> builds wheel/sdist, CycloneDX 1.5 SBOM &amp; <code>SHA256SUMS.txt</code>.</div>
+      </div>
+    </div>
+    <h2 style="margin-top:8px;">6 Newly Onboarded Flagship Repositories (+6 Concepts &rarr; 17 Repos / 26 Concepts)</h2>
+    <div id="onboarded-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;"></div>
   </div>
 
   <div class="card">
@@ -164,6 +184,22 @@ document.getElementById('lineage-grid').innerHTML = LINEAGE.map(([cid, mod, tbl,
     <div style="color:var(--muted)">&rarr; ossie/${mod}.yaml</div>
     <div style="color:var(--accent)">&rarr; ${tbl}</div>
     <div style="margin-top:4px;color:${ep==='simulated'?'var(--warn)':'var(--muted)'}">epistemic: ${ep}</div>
+  </div>`
+).join('');
+const ONBOARDED = [
+  ['ai-hardware-analysis', 'concept.s2s_presilicon_simulation_boundary', 'simulated', 'Two-Room privacy & s2s promote-measured gate'],
+  ['invention-os', 'concept.invention_os_unfiled_draft_readiness', 'simulated', 'UNFILED TECHNICAL DRAFT & zero-CDN deal-room'],
+  ['continual-rl-os', 'concept.continual_rl_goodhart_safety_gate', 'simulated', 'Immutable verifier oracle & Goodhart freeze'],
+  ['doe-pia-buildings', 'concept.doe_pia_mv_energy_compliance', 'simulated', 'DOE M&V compliance & HITL PE sign-off gate'],
+  ['industry-SOTA', 'concept.industry_sota_normalized_full_papers', 'measured', 'Evidence-tier separation & unknown != 0'],
+  ['startups-landscape', 'concept.startups_landscape_wave1_scored', 'policy_only', '670-startup Wave-1 atlas scoring boundary']
+];
+document.getElementById('onboarded-grid').innerHTML = ONBOARDED.map(([repo, cid, ep, note]) =>
+  `<div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+    <div style="color:var(--ok);font-weight:700">${repo}</div>
+    <div style="color:var(--accent)">${cid}</div>
+    <div style="color:var(--muted);margin-top:2px;">${note}</div>
+    <div style="margin-top:4px;color:${ep==='simulated'?'var(--warn)':(ep==='policy_only'?'var(--accent)':'var(--ok)')}">epistemic: ${ep}</div>
   </div>`
 ).join('');
 </script>

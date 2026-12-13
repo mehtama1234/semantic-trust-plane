@@ -1,11 +1,25 @@
-# Semantic Trust Plane
+# Semantic Trust Plane (`v3.0.0`)
 
 [![CI](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/ci.yml/badge.svg)](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/ci.yml)
+[![Drift Sentinel](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/drift-sentinel.yml/badge.svg)](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/drift-sentinel.yml)
+[![Release](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/release.yml/badge.svg)](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/release.yml)
 [![Pages](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/pages.yml/badge.svg)](https://mehtama1234.github.io/semantic-trust-plane/)
 
-**[Live Interactive Showcase](https://mehtama1234.github.io/semantic-trust-plane/)** · **[11-Repo / 20-Concept Proof Report](https://mehtama1234.github.io/semantic-trust-plane/workspace-audit.html)** · **[AI Platform Mesh (Hop 6)](https://github.com/mehtama1234/ai-platform-mesh)**
+**[Live Interactive Showcase](https://mehtama1234.github.io/semantic-trust-plane/)** · **[17-Repo / 26-Concept Proof Report](https://mehtama1234.github.io/semantic-trust-plane/workspace-audit.html)** · **[AI Platform Mesh (Hop 6)](https://github.com/mehtama1234/ai-platform-mesh)**
 
-**Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane** — uniting **Open Knowledge Format (OKF)** ("The Why"), **Apache Ossie** ("The How"), **Fail-Closed SHA-256 Attestation**, **Multi-Warehouse SQL Dialects** (BigQuery, Snowflake, Postgres 17 RLS, DuckDB, SQLite), **Governed Natural-Language Routing (`POST /v1/ask`)**, **Merkle-Root Audit Vault**, **HITL E-Signatures + DPO Export**, **MCP Server**, and a **Meridian-Style Locked-Exam + 6/6 Red-Team CI Gate**.
+**Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane (`v3.0.0`)** — uniting **Open Knowledge Format (OKF)** ("The Why"), **Apache Ossie** ("The How"), **Fail-Closed SHA-256 Attestation**, **Autonomous Cross-Repo Drift Sentinel** (`trustplane sentinel`, `/v1/sentinel/*`, Ed25519 + Cosign incident receipts), **Live 17-Repo / 26-Concept Governance Observatory (`GET /v1/workspace/observatory`)**, **Multi-Warehouse SQL Dialects** (BigQuery, Snowflake, real Postgres 17 `NOBYPASSRLS` + `SET LOCAL app.org_id` RLS, DuckDB Parquet, SQLite, Databricks), **Governed Natural-Language Routing (`POST /v1/ask`)**, **Merkle-Root Audit Vault**, **HITL E-Signatures + DPO Export**, **MCP Server**, **Meridian-Style Locked-Exam + 6/6 Red-Team CI Gate**, and **PyPI / CycloneDX 1.5 SBOM Release Hardening**.
+
+## Phase 3 Highlights (`v3.0.0`)
+
+- **Autonomous Cross-Repo Drift Sentinel (`src/semantic_trust_plane/sentinel.py`)**: Scans all OKF-enabled repos via `trustplane sentinel scan|status|report`, `/v1/sentinel/*`, and `.github/workflows/drift-sentinel.yml`; classifies governance regressions (`DEFAULT_FILTER_WEAKENED_OR_REMOVED`, `RLS_KEY_REMOVED`, `METRIC_FORMULA_CHANGED`) vs. safe edits; runs locked-exam evaluation; emits Ed25519 + Cosign incident receipts into the Merkle vault; and outputs either a **P1 Governance Block Report** or a **Re-Attestation PR Bundle** requiring human approval.
+- **17-Repo / 26-Concept Workspace Observatory (`GET /v1/workspace/observatory`)**: Preserves all 11 existing repos (20 concepts) and onboards 6 flagship repositories with zero runtime dependencies and strict epistemic/safety boundaries:
+  - `ai-hardware-analysis` (`epistemic_class: simulated`, `s2s promote-measured` & Two-Room privacy boundary)
+  - `invention-os` (`epistemic_class: simulated`, `UNFILED TECHNICAL DRAFT` legal boundary & zero-CDN `/deal-room/` isolation)
+  - `continual-rl-os` (`epistemic_class: simulated`, immutable `verifier_oracle` & Goodhart divergence freeze)
+  - `doe-pia-buildings` (`epistemic_class: simulated`, DOE M&V compliance & HITL PE sign-off gate)
+  - `industry-SOTA` (`epistemic_class: measured`, evidence-tier normalization separating `full_paper`/`calibrated_b2` from `discovery_lead`/`uncalibrated_b0`)
+  - `startups-landscape` (`epistemic_class: policy_only`, 670-startup Wave-1 atlas scoring boundary separate from held comparative themes)
+- **Live Postgres 17 RLS + DuckDB Parquet CI & PyPI/SBOM Release**: `.github/workflows/ci.yml` runs a live `postgres:17` service container (`NOBYPASSRLS` role + `SET LOCAL app.org_id`) and DuckDB Parquet round-trip checks (`tests/test_live_warehouses_ci.py`, with automatic local fallback when Docker/Postgres or `duckdb` is absent). `.github/workflows/release.yml` validates wheel/sdist metadata (`python -m build`, `twine check`), generates a deterministic CycloneDX 1.5 SBOM (`sbom_v3.0.0.cdx.json`) + `SHA256SUMS.txt` + `release_manifest_v3.0.0.json`, and gates PyPI OIDC publishing strictly on `v*` tag pushes.
 
 ## Architecture
 
@@ -13,9 +27,9 @@
 flowchart LR
     U["User / Agent<br/>(Plain English or MCP)"] --> NL["Governed NL Router<br/>(Zero Raw LLM SQL)"]
     NL --> OKF["Layer 1: OKF Policies<br/>(RBAC · PII · Epistemic · SLA)"]
-    OKF -- "SHA-256 Pinning<br/>(Fail-Closed)" --> OSSIE["Layer 2: Apache Ossie<br/>(Metrics · Joins · RLS)"]
-    OSSIE --> SQL["Multi-Warehouse Compiler<br/>(BigQuery · Snowflake · PG17 RLS · DuckDB · SQLite)"]
-    SQL --> RECEIPT["Merkle-Root Receipt Vault<br/>+ HITL E-Sign Queue → DPO Export"]
+    OKF -- "SHA-256 Pinning<br/>(Fail-Closed + Sentinel)" --> OSSIE["Layer 2: Apache Ossie<br/>(Metrics · Joins · RLS)"]
+    OSSIE --> SQL["Multi-Warehouse Compiler<br/>(BigQuery · Snowflake · PG17 RLS · DuckDB · SQLite · Databricks)"]
+    SQL --> RECEIPT["Merkle-Root Receipt Vault<br/>+ Ed25519/Cosign + HITL E-Sign → DPO Export"]
 ```
 
 ## Drop-In Reusable GitHub Action (Zero-Drift CI for Any Repo)
@@ -36,8 +50,13 @@ python -m semantic_trust_plane.cli verify
 # Ask a plain-English business question (never generates raw LLM SQL)
 python -m semantic_trust_plane.cli ask "What was Q3 Net Revenue by customer segment?"
 
-# Run Meridian-style locked accuracy exam + 6/6 red-team gauntlet
+# Run Meridian-style locked accuracy exam + 6/6 red-team gauntlet & 6-gate preflight
 python -m semantic_trust_plane.cli eval
+python -m semantic_trust_plane.cli preflight
+
+# Scan workspace or repo for cryptographic drift & generate P1 block / Re-Attestation PR bundle
+python -m semantic_trust_plane.cli sentinel scan --root ..
+python -m semantic_trust_plane.cli sentinel status
 
 # Eval-gated re-attestation (refuses to update OKF SHA-256 if locked exam fails)
 python -m semantic_trust_plane.cli attest --concept concept.net_revenue
@@ -49,7 +68,7 @@ python -m semantic_trust_plane.cli import-dbt --schema path/to/schema.yml
 python -m semantic_trust_plane.cli graph
 python -m semantic_trust_plane.cli diff baseline.yaml candidate.yaml
 
-# Audit every OKF-enabled repo in a multi-repo workspace + generate HTML proof report
+# Audit every OKF-enabled repo in a multi-repo workspace (17 repos / 26 concepts) + HTML proof report
 python -m semantic_trust_plane.cli audit-workspace --root .. --html-out docs/workspace-audit.html
 
 # Launch JSON-RPC 2.0 MCP server (stdio) or Interactive Governance Studio (:8090)
@@ -59,5 +78,5 @@ python -m semantic_trust_plane.cli serve
 
 ## HTTP & MCP Surface
 
-- **HTTP Control Plane (`api.py`)**: `GET /health`, `GET /v1/concepts`, `GET /v1/verify`, `GET /v1/graph`, `POST /v1/compile`, `POST /v1/query`, `POST /v1/ask`, `GET /v1/receipts`, `GET /v1/receipts/bundle`, `GET /v1/eval`, `GET/POST /v1/proposals`, `POST /v1/proposals/{id}/review`, `GET /v1/proposals/export-dpo`, and Live Governance Studio at `/`.
+- **HTTP Control Plane (`api.py`)**: `GET /health`, `GET /v1/concepts`, `GET /v1/verify`, `GET /v1/workspace/observatory`, `GET /v1/sentinel/status`, `POST /v1/sentinel/scan`, `GET /v1/sentinel/bundle`, `GET /v1/sentinel/incidents`, `GET /v1/sentinel/incidents/{incident_id}`, `GET /v1/graph`, `POST /v1/compile`, `POST /v1/query`, `POST /v1/ask`, `GET /v1/receipts`, `GET /v1/receipts/bundle`, `POST /v1/provenance/verify`, `GET /v1/warehouses/status`, `POST /v1/federated/query`, `GET /v1/eval`, `GET /v1/preflight`, `GET/POST /v1/proposals`, `POST /v1/proposals/{id}/review`, `GET /v1/proposals/export-dpo`, and Live Governance Studio at `/`.
 - **MCP Tool Server (`mcp_server.py`)**: `list_okf_concepts`, `verify_attestations`, `query_attested_metric`, `submit_hitl_proposal`, and `get_receipt_chain`.

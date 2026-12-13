@@ -3,7 +3,17 @@ services:
     name: semantic-trust-plane
     runtime: docker
     dockerfilePath: ./Dockerfile
+    plan: starter
     healthCheckPath: /health
+    autoDeploy: false
     envVars:
       - key: SEMANTIC_RLS_SETTING
         value: app.org_id
+      - key: SEMANTIC_AUTH_ENFORCED
+        value: "1"
+      - key: SEMANTIC_WAREHOUSE_MODE
+        value: auto
+      - key: SEMANTIC_JWT_SECRET
+        generateValue: true
+      - key: SEMANTIC_RECEIPT_DB
+        value: /tmp/semantic_receipts.sqlite

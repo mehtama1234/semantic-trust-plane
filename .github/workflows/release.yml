@@ -1,0 +1,208 @@
+name: Release & SBOM Verification
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_target:
+        description: "Release verification target (publish-pypi only runs on pushed v* tags)"
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - testpypi
+          - pypi
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package, test, and build tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install --upgrade build twine
+      - name: Verify OKF <-> Apache Ossie SHA-256 attestations (Zero Drift)
+        run: python -m semantic_trust_plane.cli verify
+      - name: Run Meridian-style locked accuracy exam & 6/6 red-team gauntlet
+        run: python -m semantic_trust_plane.cli eval
+      - name: Run 6-gate release preflight
+        run: python -m semantic_trust_plane.cli preflight
+      - name: Run full pytest suite
+        run: pytest -v
+      - name: Build wheel and sdist
+        run: python -m build
+      - name: Validate distributions with twine
+        run: twine check dist/*
+      - name: Generate CycloneDX 1.5 SBOM, release manifest, and SHA256SUMS
+        env:
+          PUBLISH_TARGET: ${{ inputs.publish_target || 'pypi' }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import tomllib
+          import uuid
+          from pathlib import Path
+
+          pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          project = pyproject["project"]
+          name = project["name"]
+          version = project["version"]
+          deps = list(project.get("dependencies", []))
+          opt_deps = project.get("optional-dependencies", {})
+
+          dist_dir = Path("dist")
+          package_files = sorted(
+              p for p in dist_dir.iterdir()
+              if p.is_file() and (p.name.endswith(".whl") or p.name.endswith(".tar.gz"))
+          )
+          if not package_files:
+              raise SystemExit("No wheel or sdist files found in dist/")
+
+          def sha256_file(path: Path) -> str:
+              h = hashlib.sha256()
+              with path.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(65536), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          def pkg_name_from_spec(spec: str) -> str:
+              for sep in ("[", ">=", "<=", "==", "!=", "~=", ">", "<", ";"):
+                  if sep in spec:
+                      spec = spec.split(sep, 1)[0]
+              return spec.strip()
+
+          components = []
+          seen_refs = set()
+          for scope, specs in [("required", deps)] + [
+              (f"optional:{group}", group_specs)
+              for group, group_specs in sorted(opt_deps.items())
+          ]:
+              for spec in specs:
+                  dep_name = pkg_name_from_spec(spec)
+                  purl = f"pkg:pypi/{dep_name}"
+                  bom_ref = f"{purl}@{scope}"
+                  if bom_ref in seen_refs:
+                      continue
+                  seen_refs.add(bom_ref)
+                  components.append({
+                      "type": "library",
+                      "bom-ref": bom_ref,
+                      "name": dep_name,
+                      "scope": "required" if scope == "required" else "optional",
+                      "purl": purl,
+                      "properties": [
+                          {"name": "semantic-trust-plane:dependency-group", "value": scope},
+                          {"name": "semantic-trust-plane:version-spec", "value": spec},
+                      ],
+                  })
+
+          root_ref = f"pkg:pypi/{name}@{version}"
+          serial_seed = f"{root_ref}|" + "|".join(f"{p.name}:{sha256_file(p)}" for p in package_files)
+          serial_uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, serial_seed))
+
+          sbom = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "serialNumber": f"urn:uuid:{serial_uuid}",
+              "version": 1,
+              "metadata": {
+                  "component": {
+                      "type": "application",
+                      "bom-ref": root_ref,
+                      "name": name,
+                      "version": version,
+                      "licenses": [{"license": {"id": "Apache-2.0"}}],
+                      "purl": root_ref,
+                  },
+              },
+              "components": components,
+              "dependencies": [
+                  {
+                      "ref": root_ref,
+                      "dependsOn": [c["bom-ref"] for c in components],
+                  }
+              ],
+          }
+
+          sbom_path = dist_dir / f"sbom_v{version}.cdx.json"
+          sbom_path.write_text(json.dumps(sbom, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+
+          manifest = {
+              "schema": "semantic-trust-plane.release-manifest.v1",
+              "name": name,
+              "version": version,
+              "publish_target": os.environ.get("PUBLISH_TARGET", "dry-run"),
+              "artifacts": [
+                  {
+                      "filename": p.name,
+                      "size_bytes": p.stat().st_size,
+                      "sha256": sha256_file(p),
+                  }
+                  for p in package_files + [sbom_path]
+              ],
+          }
+          manifest_path = dist_dir / f"release_manifest_v{version}.json"
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+          all_artifacts = sorted(
+              package_files + [sbom_path, manifest_path],
+              key=lambda p: p.name,
+          )
+          sums_lines = [f"{sha256_file(p)}  {p.name}" for p in all_artifacts]
+          sums_path = dist_dir / "SHA256SUMS.txt"
+          sums_path.write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+          print(f"Generated {sbom_path.name}, {manifest_path.name}, and {sums_path.name}")
+          PY
+      - name: Verify SHA256SUMS checksums
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+
+          for line in Path("SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+              if not line.strip():
+                  continue
+              expected, fname = line.split("  ", 1)
+              actual = hashlib.sha256(Path(fname).read_bytes()).hexdigest()
+              assert actual == expected, f"Checksum mismatch for {fname}: {actual} != {expected}"
+              print(f"VERIFIED {fname}: {actual}")
+          PY
+      - name: Upload release distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-artifacts
+          path: dist/
+          if-no-files-found: error
+
+  publish-pypi:
+    needs: build-and-verify
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download verified distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-artifacts
+          path: dist
+      - name: Publish to PyPI via Trusted Publishing (OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
