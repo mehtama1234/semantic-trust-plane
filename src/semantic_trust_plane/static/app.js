@@ -346,7 +346,7 @@ const EV = [
   ['Ledger genesis', '"GENESIS"', 'ledger.py:27, 47', 'sourced'],
   ['Merkle root of an empty ledger', 'SHA-256("EMPTY_LEDGER")', 'ledger.py:66–69', 'sourced'],
   ['Test suite', '12 passed', 'tests/test_trust_plane.py · re-run here', 'worked'],
-  ['Shared receipt chain with the firewall', '—', 'not built · ledger.py:27 vs firewall audit.py:16', 'unknown'],
+  ['Shared receipt chain with the firewall', 'cross-anchored · tamper and gap checks', 'peer_chain.py:80–118 · POST /v1/anchors, /v1/anchors/verify · tests/test_peer_chain.py', 'worked'],
   ['Query latency', '—', 'no benchmark in this repo', 'unknown']
 ];
 const EVN = { sourced: 'sourced', worked: 're-run here', typed: 'typed in', conflict: 'conflict', unknown: 'unknown' };
@@ -508,7 +508,7 @@ document.addEventListener('keydown', (e) => {
 });
 drawModel($('#deckModel'), { labels: false });
 drawStack($('#deckStack'), 1, ['Catalog + role', 'Attestation', 'RLS + compile', 'Coverage', 'Freshness', 'Receipt']);
-drawGhost($('#deckGhost'), 'Shared receipt chain', 'not built · ledger.py:27');
+drawGhost($('#deckGhost'), 'Query latency', 'not measured · no benchmark');
 drawGhost($('#ghost404'), 'Page not drawn', 'no route for this address');
 
 /* ---------- Test ---------- */

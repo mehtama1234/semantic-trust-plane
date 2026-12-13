@@ -1,0 +1,66 @@
+{
+ "chain_valid": true,
+ "events": [
+  {
+   "id": 1,
+   "timestamp": "2026-12-13T04:40:29.126386+00:00",
+   "event_type": "chat_completion",
+   "trace_id": "3c163ae23aa72b2ab5e3eae7dbf66e48",
+   "span_id": "231d917a667603c0",
+   "decision": "allow",
+   "risk_score": 0.0,
+   "subject": "fixture-client",
+   "summary": "Allowed model=mock-upstream",
+   "payload": {
+    "model": "mock-upstream",
+    "pii_redacted_count": 0,
+    "pii_types": [],
+    "reversible_pii": false
+   },
+   "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+   "entry_hash": "d29e2ec3950f9d7604793657488e788eb5b40a3b953d9637cc58b9eab6bb419a"
+  },
+  {
+   "id": 2,
+   "timestamp": "2026-12-13T04:40:29.128837+00:00",
+   "event_type": "chat_completion",
+   "trace_id": "1c2767dfdb36f3b2f07e7dfd425e690e",
+   "span_id": "2b5b195c7a94e58a",
+   "decision": "block",
+   "risk_score": 0.75,
+   "subject": "fixture-client",
+   "summary": "Blocked prompt (direct_injection)",
+   "payload": {
+    "categories": [
+     "direct_injection"
+    ],
+    "matched_rules": [
+     "override_previous_instructions"
+    ],
+    "model": "mock-upstream",
+    "obfuscation_detected": []
+   },
+   "prev_hash": "d29e2ec3950f9d7604793657488e788eb5b40a3b953d9637cc58b9eab6bb419a",
+   "entry_hash": "406aade663fd45b248109bfc377b980f223e25055c61e808cc95d6b71d94bef6"
+  },
+  {
+   "id": 3,
+   "timestamp": "2026-12-13T04:40:29.133196+00:00",
+   "event_type": "chain_anchor",
+   "trace_id": "069a63bb2871c1eac204c138b28c21f4",
+   "span_id": "ef03495d128bc9c7",
+   "decision": "anchor",
+   "risk_score": 0.0,
+   "subject": "semantic-trust-plane",
+   "summary": "Anchored semantic-trust-plane receipt #1",
+   "payload": {
+    "peer": "semantic-trust-plane",
+    "peer_entry_count": 2,
+    "peer_head_hash": "642d7836342812c245351eb54c732888718e64162aeaed9678ccbab06e6579f3",
+    "peer_head_index": 1
+   },
+   "prev_hash": "406aade663fd45b248109bfc377b980f223e25055c61e808cc95d6b71d94bef6",
+   "entry_hash": "34ac3703f440dc5ede43f7bebf16a3b6345ba8292b7713db46dee8dfbd8a87e9"
+  }
+ ]
+}

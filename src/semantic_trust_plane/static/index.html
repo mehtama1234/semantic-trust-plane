@@ -114,11 +114,10 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
   </p>
   <div class="scroll" style="margin-top:12px"><table class="stack" id="evTable"><thead><tr><th>Claim</th><th>Value</th><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div>
   <h2 style="margin-top:44px">Open items</h2>
-  <div class="catch">
-    <article><span class="ev unknown"><i></i>unknown</span><h3 style="margin-top:10px">No shared chain with the firewall yet</h3><p>The plane's ledger starts at “GENESIS” (ledger.py:27); the firewall's at 64 zeros (audit.py:16). A single receipt chain across both is not built.</p></article>
-  </div>
+  <p class="lead">None. Everything found in review is listed below as corrected.</p>
   <h3 style="margin-top:24px">Corrected</h3>
   <ul class="steps" style="list-style:none">
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Shared receipt chain</strong><p>The plane’s ledger and the firewall’s audit log now anchor each other’s head. POST /v1/anchors/verify re-checks both chains and every anchor, and reports tampering or gaps (peer_chain.py:65–118).</p></div></li>
     <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Override rule failures</strong><p>A short rationale or signature meaning now returns 400, an unauthorised reviewer 403 and an unknown proposal 404, each with the reason (api.py:219–249). They used to surface as HTTP 500.</p></div></li>
     <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Gate coverage</strong><p>README.md:13 now says the accuracy checks and red-team probes exercise 3 of the 10 concepts (eval_gate.py:48–199); the rest are covered by attestation only.</p></div></li>
   </ul>
@@ -200,7 +199,7 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
       <p class="note">Dotted: concepts the gate exercises (eval_gate.py:48–199).</p></div></div><div class="foot"><span>Solid: re-run · dotted: coverage gap</span><span>3 / 5</span></div></article>
     <article class="slide" aria-label="Slide 4 of 5"><span class="eyebrow">Outcomes · 04</span><div class="body"><div><h2>The plane answers in four words, <i>or not at all.</i></h2><p class="lead">Unknown, stale or out-of-policy requests get a reason and a next step, never a guess.</p><p class="src">models.py:7 · engine.py</p></div><div class="mono" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
       <div class="err" style="padding:14px"><b>VERIFIED</b><br><span class="note">attested, in policy, fresh</span></div><div class="err" style="padding:14px"><b>DENIED</b><br><span class="note">role, org, field or label</span></div><div class="err" style="padding:14px"><b>ABSTAINED</b><br><span class="note">unknown, empty or stale</span></div><div class="err" style="padding:14px"><b>DRIFT_BLOCKED</b><br><span class="note">model hash changed</span></div></div></div><div class="foot"><span>semantic-trust-plane</span><span>4 / 5</span></div></article>
-    <article class="slide" aria-label="Slide 5 of 5"><span class="eyebrow">Limits · 05</span><div class="body"><div><h2>What the receipts don’t cover <i>yet.</i></h2><ul style="margin:12px 0 0;padding-left:18px;color:var(--muted)"><li>The gate exercises 3 of 10 concepts.</li><li>No shared chain with the firewall.</li></ul></div><svg id="deckGhost" role="img" aria-label="Ghost part: shared receipt chain, not built"></svg></div><div class="foot"><span>eval_gate.py · ledger.py</span><span>5 / 5</span></div></article>
+    <article class="slide" aria-label="Slide 5 of 5"><span class="eyebrow">Limits · 05</span><div class="body"><div><h2>What the receipts don’t cover <i>yet.</i></h2><ul style="margin:12px 0 0;padding-left:18px;color:var(--muted)"><li>The gate exercises 3 of 10 concepts.</li><li>Query latency is not yet measured.</li></ul></div><svg id="deckGhost" role="img" aria-label="Ghost part: query latency, not measured"></svg></div><div class="foot"><span>eval_gate.py · ledger.py</span><span>5 / 5</span></div></article>
   </div>
   <div class="deck-ctl"><button class="btn" id="prevS">← Previous</button><button class="btn" id="nextS">Next →</button></div>
 </section>

@@ -15,6 +15,7 @@ from .models import Principal, QueryRequest
 from .nl_router import resolve_nl_question
 from .ossie_compiler import compile_ossie_sql, verify_attestation
 from .overrides import OverrideGovernanceQueue
+from .peer_chain import record_anchor, verify_anchors
 from .warehouse import init_warehouse
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -58,6 +59,12 @@ class ProposalPayload(BaseModel):
     proposed_by: str
     summary: str
     rationale: str
+
+
+class PeerAuditExport(BaseModel):
+    """A TrustPlane Firewall audit export, e.g. the body of its GET /v1/audit/export."""
+
+    events: list[dict[str, Any]]
 
 
 class ReviewPayload(BaseModel):
@@ -247,6 +254,18 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return asdict(prop)
+
+    @app.post("/v1/anchors")
+    def create_anchor(export: PeerAuditExport) -> dict[str, Any]:
+        try:
+            anchor = record_anchor(engine.ledger, export.events)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"anchored": anchor}
+
+    @app.post("/v1/anchors/verify")
+    def verify_anchor_links(export: PeerAuditExport) -> dict[str, Any]:
+        return asdict(verify_anchors(engine.ledger, export.events))
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> str:
