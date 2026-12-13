@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-semantic-trust-plane
+  labels:
+    app.kubernetes.io/name: semantic-trust-plane
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: semantic-trust-plane
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: semantic-trust-plane
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "8000"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: semantic-trust-plane
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          env:
+            - name: SEMANTIC_AUTH_ENFORCED
+              value: {{ .Values.env.SEMANTIC_AUTH_ENFORCED | quote }}
+            - name: SEMANTIC_RLS_SETTING
+              value: {{ .Values.env.SEMANTIC_RLS_SETTING | quote }}
+            - name: SEMANTIC_RECEIPT_DB
+              value: {{ .Values.env.SEMANTIC_RECEIPT_DB | quote }}
+            - name: SEMANTIC_OTEL_SPAN_FILE
+              value: {{ .Values.env.SEMANTIC_OTEL_SPAN_FILE | quote }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp-storage
+              mountPath: /tmp
+      volumes:
+        - name: tmp-storage
+          emptyDir: {}

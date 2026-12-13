@@ -74,28 +74,28 @@
       <div class="formula">canonical_sha256(ossie model) = SHA-256(file text with CRLF → LF)
 attested  ⇔  canonical_sha256(model) == OKF attestation_sha256
 otherwise DRIFT_BLOCKED</div>
-      <p class="src">okf_loader.py:12–15 · ossie_compiler.py:127 · engine.py:109</p>
+      <p class="src">okf_loader.py:12–15 · ossie_compiler.py:127 · engine.py:114</p>
       <h3 style="margin-top:20px">Receipt ledger</h3>
       <div class="formula">entry_hash = SHA-256(json{index, timestamp_utc, prev_hash, payload},
                      sort_keys, compact)
 first prev_hash = "GENESIS"
 merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
-      <p class="src">ledger.py:24–35 · ledger.py:46–64 · ledger.py:66–79</p>
+      <p class="src">ledger.py:124–135 · ledger.py:158–176 · ledger.py:182–194</p>
     </div>
     <div>
       <h3>POST /v1/query · the decision ladder</h3>
       <ol class="steps">
-        <li><span class="n">1</span><div><strong>Catalog</strong><p>Unknown concept: ABSTAINED.</p><span class="src">engine.py:61–63, 78</span></div></li>
-        <li class="focus"><span class="n">2</span><div><strong>Authority</strong><p>Role, PII fields, org (RLS) and epistemic label are checked per request. Any failure: DENIED.</p><span class="src">engine.py:87–92 · authority.py</span></div></li>
-        <li><span class="n">3</span><div><strong>SHA-256 attestation</strong><p>The Ossie model must match the hash in its OKF policy. Otherwise: DRIFT_BLOCKED.</p><span class="src">engine.py:109–124</span></div></li>
-        <li><span class="n">4</span><div><strong>RLS compile</strong><p>The org filter is compiled into the SQL. A bypass: DENIED; an unsupported shape: ABSTAINED.</p><span class="src">engine.py:136–154</span></div></li>
-        <li><span class="n">5</span><div><strong>Coverage and freshness</strong><p>No rows, or data older than the policy allows: ABSTAINED.</p><span class="src">engine.py:189–209 · okf/finance/net_revenue.md:17</span></div></li>
-        <li><span class="n">6</span><div><strong>Verified</strong><p>Rows, citation and receipt come back together.</p><span class="src">engine.py:222–238</span></div></li>
+        <li><span class="n">1</span><div><strong>Catalog</strong><p>Unknown concept: ABSTAINED.</p><span class="src">engine.py:66–68, 83</span></div></li>
+        <li class="focus"><span class="n">2</span><div><strong>Authority</strong><p>Role, PII fields, org (RLS) and epistemic label are checked per request. Any failure: DENIED.</p><span class="src">engine.py:92–97 · authority.py</span></div></li>
+        <li><span class="n">3</span><div><strong>SHA-256 attestation</strong><p>The Ossie model must match the hash in its OKF policy. Otherwise: DRIFT_BLOCKED.</p><span class="src">engine.py:114–129</span></div></li>
+        <li><span class="n">4</span><div><strong>RLS compile</strong><p>The org filter is compiled into the SQL. A bypass: DENIED; an unsupported shape: ABSTAINED.</p><span class="src">engine.py:141–159</span></div></li>
+        <li><span class="n">5</span><div><strong>Coverage and freshness</strong><p>No rows, or data older than the policy allows: ABSTAINED.</p><span class="src">engine.py:194–214 · okf/finance/net_revenue.md:17</span></div></li>
+        <li><span class="n">6</span><div><strong>Verified</strong><p>Rows, citation and receipt come back together.</p><span class="src">engine.py:227–243</span></div></li>
       </ol>
       <h3 style="margin-top:28px">Other routes</h3>
       <ol class="steps">
-        <li><span class="n">A</span><div><strong>Ask</strong><p>A plain-English question is resolved to a concept, filters and grouping, then runs the same ladder.</p><span class="src">api.py:156–185 · nl_router.py</span></div></li>
-        <li><span class="n">B</span><div><strong>Compile</strong><p>SQL preview for sqlite, duckdb, postgres, snowflake or bigquery; nothing runs.</p><span class="src">api.py:103–133 · ossie_compiler.py:166–170</span></div></li>
+        <li><span class="n">A</span><div><strong>Ask</strong><p>A plain-English question is resolved to a concept, filters and grouping, then runs the same ladder.</p><span class="src">api.py:357–393 · nl_router.py</span></div></li>
+        <li><span class="n">B</span><div><strong>Compile</strong><p>SQL preview for sqlite, duckdb, postgres, snowflake, bigquery or databricks; nothing runs.</p><span class="src">api.py:280–311 · ossie_compiler.py:166–169</span></div></li>
         <li><span class="n">C</span><div><strong>Locked gate</strong><p>3 accuracy checks and 6 red-team probes.</p><span class="src">eval_gate.py:61–203</span></div></li>
         <li><span class="n">D</span><div><strong>Override review</strong><p>A proposal points at a receipt; only a controller, supply-chain director or executive may sign it. Approved policy overrides export as preference pairs.</p><span class="src">overrides.py:47–146</span></div></li>
       </ol>
@@ -114,12 +114,14 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
   </p>
   <div class="scroll" style="margin-top:12px"><table class="stack" id="evTable"><thead><tr><th>Claim</th><th>Value</th><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div>
   <h2 style="margin-top:44px">Open items</h2>
-  <p class="lead">None. Everything found in review is listed below as corrected.</p>
+  <div class="catch">
+    <article><span class="ev conflict"><i></i>conflict</span><h3 style="margin-top:10px">Test dependency missing from dev extras</h3><p>tests/test_r1_federated_warehouses.py imports pyarrow, but the dev extras in pyproject.toml do not list it, so <code>pip install -e ".[dev]"</code> then <code>pytest</code> stops at collection, as in CI. With pyarrow installed, all 112 tests pass.</p></article>
+  </div>
   <h3 style="margin-top:24px">Corrected</h3>
   <ul class="steps" style="list-style:none">
     <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Shared receipt chain</strong><p>The plane’s ledger and the firewall’s audit log now anchor each other’s head. POST /v1/anchors/verify re-checks both chains and every anchor, and reports tampering or gaps (peer_chain.py:65–118).</p></div></li>
-    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Override rule failures</strong><p>A short rationale or signature meaning now returns 400, an unauthorised reviewer 403 and an unknown proposal 404, each with the reason (api.py:219–249). They used to surface as HTTP 500.</p></div></li>
-    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Gate coverage</strong><p>README.md:13 now says the accuracy checks and red-team probes exercise 3 of the 10 concepts (eval_gate.py:48–199); the rest are covered by attestation only.</p></div></li>
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Override rule failures</strong><p>A short rationale or signature meaning now returns 400, an unauthorised reviewer 403 and an unknown proposal 404, each with the reason (api.py:703–734). They used to surface as HTTP 500.</p></div></li>
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Gate coverage</strong><p>The README no longer says every change must pass the gate. The accuracy checks and red-team probes exercise 3 of the 10 concepts (eval_gate.py:48–199); the rest are covered by attestation only.</p></div></li>
   </ul>
 </section>
 
@@ -151,7 +153,7 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
       </form>
       <form id="compileForm" class="editor tabform" data-form="compile" hidden>
         <label for="cConcept">Concept</label><select id="cConcept" data-concepts></select>
-        <label for="cDialect">Dialect</label><select id="cDialect"><option>sqlite</option><option selected>duckdb</option><option>postgres</option><option>snowflake</option><option>bigquery</option></select>
+        <label for="cDialect">Dialect</label><select id="cDialect"><option>sqlite</option><option selected>duckdb</option><option>postgres</option><option>snowflake</option><option>bigquery</option><option>databricks</option></select>
         <label for="cRole">Role</label><select id="cRole" data-roles="finance_analyst"></select>
         <label for="cGroup">Group by (comma)</label><input type="text" id="cGroup" value="customer_segment">
         <label for="cFilters">Filters (key=value, comma)</label><input type="text" id="cFilters" value="fiscal_quarter=Q3-2026">
@@ -178,7 +180,7 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
   <div style="margin-top:28px">
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between"><h2>Receipt ledger</h2><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="mono" id="chainState">—</span><button class="btn" type="button" id="auditRefresh">Refresh</button></div></div>
     <div id="auditBox" style="margin-top:12px" aria-live="polite"></div>
-    <p class="note">Live from GET /v1/receipts · each entry hashes the one before it (ledger.py:24–35)</p>
+    <p class="note">Live from GET /v1/receipts · each entry hashes the one before it (ledger.py:124–135)</p>
   </div>
 </section>
 
@@ -190,7 +192,7 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
   </div>
   <div class="deck" id="deck" tabindex="0" aria-label="Slides, use left and right arrow keys" aria-roledescription="carousel">
     <article class="slide" aria-label="Slide 1 of 5"><span class="eyebrow">Trust plane · 01</span><div class="body"><div><h2>Governed metrics for agents, <i>with receipts.</i></h2><p class="lead">A written policy, a hash-pinned model and a per-request check stand between an agent and the warehouse.</p></div><svg id="deckModel" role="img" aria-label="Scale model, small"></svg></div><div class="foot"><span>Semantic Trust Plane + TrustPlane Firewall</span><span>s2s · v1</span></div></article>
-    <article class="slide" aria-label="Slide 2 of 5"><span class="eyebrow">How · 02</span><div class="body"><div><h2>Six checks, <i>first failure decides.</i></h2><p class="lead">Catalog, authority, attestation, RLS compile, coverage and freshness. Each outcome is receipted.</p><p class="src">engine.py:61–238</p></div><svg id="deckStack" role="img" aria-label="Six check stack"></svg></div><div class="foot"><span>models.py:7</span><span>2 / 5</span></div></article>
+    <article class="slide" aria-label="Slide 2 of 5"><span class="eyebrow">How · 02</span><div class="body"><div><h2>Six checks, <i>first failure decides.</i></h2><p class="lead">Catalog, authority, attestation, RLS compile, coverage and freshness. Each outcome is receipted.</p><p class="src">engine.py:66–243</p></div><svg id="deckStack" role="img" aria-label="Six check stack"></svg></div><div class="foot"><span>models.py:7</span><span>2 / 5</span></div></article>
     <article class="slide" aria-label="Slide 3 of 5"><span class="eyebrow">Evidence · 03</span><div class="body"><div><h2>Every concept attested, <i>every gate check green.</i></h2><p class="src">re-run here · verify, eval, pytest</p></div><div>
       <div class="hrow"><span>Attested</span><span class="t"><i style="width:100%"></i></span><span class="vv">10 / 10</span></div>
       <div class="hrow"><span>Accuracy</span><span class="t"><i style="width:100%"></i></span><span class="vv">3 / 3</span></div>

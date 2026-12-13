@@ -33,17 +33,17 @@
 <body>
 <header>
   <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE</div>
-  <div class="pill">15/15 OKF↔Ossie SHA-256 Verified · 6 Repos · 6/6 Red-Team Blocked</div>
+  <div class="pill">20/20 OKF↔Ossie SHA-256 Verified · 11 Repos · 6/6 Red-Team Blocked</div>
 </header>
 <main>
   <section class="hero">
     <h1>Cryptographically Verifiable Enterprise Knowledge &amp; Semantic Control Plane</h1>
-    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, per-request Postgres 17 RLS, calibrated abstention, Merkle-root receipts, MCP tools, and a Meridian-style locked-exam CI gate.</p>
+    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, per-request Postgres 17 RLS, calibrated abstention, Merkle-root receipts, MCP tools, and a Meridian-style locked-exam CI gate. <a href="workspace-audit.html">View Live 11-Repo / 20-Concept Proof Report &rarr;</a></p>
   </section>
 
   <div class="kpis">
-    <div class="kpi"><div class="kpi-l">Workspace Attestations</div><div class="kpi-v" style="color:var(--ok)">15 / 15</div></div>
-    <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">6 Repos</div></div>
+    <div class="kpi"><div class="kpi-l">Workspace Attestations</div><div class="kpi-v" style="color:var(--ok)">20 / 20</div></div>
+    <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">11 Repos</div></div>
     <div class="kpi"><div class="kpi-l">Red-Team Gauntlet</div><div class="kpi-v" style="color:var(--ok)">6 / 6 Blocked</div></div>
     <div class="kpi"><div class="kpi-l">SQL Dialects</div><div class="kpi-v">5 Engines</div></div>
     <div class="kpi"><div class="kpi-l">AI Platform Mesh</div><div class="kpi-v">Hop 6 Live</div></div>
@@ -71,6 +71,11 @@
       </div>
       <pre id="sim-out"></pre>
     </div>
+  </div>
+
+  <div class="card">
+    <h2>OKF &rarr; SHA-256 &rarr; Apache Ossie &rarr; Physical Table Lineage (10 Core Concepts)</h2>
+    <div id="lineage-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;"></div>
   </div>
 
   <div class="card">
@@ -141,6 +146,26 @@ function showSim(k) {
   document.getElementById('sim-out').textContent = JSON.stringify(SIMS[k], null, 2);
 }
 showDialect('bigquery'); showSim('verified');
+const LINEAGE = [
+  ['concept.net_revenue', 'finance_revenue', 'fact_ledger + dim_accounts', 'measured'],
+  ['concept.gross_margin', 'finance_revenue', 'fact_ledger + dim_accounts', 'measured'],
+  ['concept.inventory_at_risk', 'supply_chain_inventory', 'fact_inventory + dim_warehouses', 'measured'],
+  ['concept.revenue_o2c_disputes', 'revenue_o2c_disputes', 'fact_o2c_disputes', 'measured'],
+  ['concept.procurement_duplicate_review', 'procurement_duplicate_review', 'fact_ap_invoices', 'measured'],
+  ['concept.hr_people_ops_exceptions', 'hr_people_ops_exceptions', 'fact_hr_exceptions (Zero PII)', 'measured'],
+  ['concept.it_security_access_review', 'it_security_access_review', 'fact_it_access_reviews', 'measured'],
+  ['concept.legal_contract_review', 'legal_contracts', 'fact_legal_contracts', 'measured'],
+  ['concept.legal_contract_redline_triage', 'legal_contracts', 'fact_legal_contracts', 'measured'],
+  ['concept.silicon_simulated_efficiency', 'silicon_benchmarks', 'fact_silicon_benchmarks', 'simulated']
+];
+document.getElementById('lineage-grid').innerHTML = LINEAGE.map(([cid, mod, tbl, ep]) =>
+  `<div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+    <div style="color:var(--ok);font-weight:700">${cid}</div>
+    <div style="color:var(--muted)">&rarr; ossie/${mod}.yaml</div>
+    <div style="color:var(--accent)">&rarr; ${tbl}</div>
+    <div style="margin-top:4px;color:${ep==='simulated'?'var(--warn)':'var(--muted)'}">epistemic: ${ep}</div>
+  </div>`
+).join('');
 </script>
 </body>
 </html>

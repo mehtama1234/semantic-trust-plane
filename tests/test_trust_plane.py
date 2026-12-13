@@ -9,8 +9,10 @@ from fastapi.testclient import TestClient
 
 from semantic_trust_plane.api import create_app
 from semantic_trust_plane.attest import governed_attest_concept
+from semantic_trust_plane.auth import ApiKeyIdentity, SemanticAuthenticator
 from semantic_trust_plane.backends import DuckDBWarehouseBackend, PostgresRLSWarehouseBackend
 from semantic_trust_plane.dbt_importer import import_dbt_schema
+from semantic_trust_plane.diff import diff_ossie_yaml
 from semantic_trust_plane.engine import SemanticTrustEngine
 from semantic_trust_plane.eval_gate import run_locked_eval_gate
 from semantic_trust_plane.ledger import ReceiptLedger, verify_audit_bundle
@@ -481,6 +483,122 @@ def test_duckdb_backend_and_dbt_roundtrip_execution(tmp_path: Path) -> None:
     assert decision.rows[0]["record_count"] == 2
 
 
+def test_semantic_diff_flags_governance_regressions_and_graph_endpoint() -> None:
+    base_yaml = (REPO_ROOT / "ossie" / "finance_revenue.yaml").read_text(encoding="utf-8")
+
+    # 1. Comment-only edit is safe
+    safe = diff_ossie_yaml(base_yaml, base_yaml + "\n# harmless comment\n")
+    assert safe.safe_comment_only is True
+    assert safe.breaking_governance_changes == []
+
+    # 2. Dropping a default filter + removing rls_key is flagged as breaking governance regression
+    weakened = base_yaml.replace("rls_key: true", "rls_key: false").replace(
+        "dim_accounts.is_internal_test = 0", "1 = 1"
+    )
+    bad = diff_ossie_yaml(base_yaml, weakened)
+    assert bad.safe_comment_only is False
+    assert "RLS_KEY_REMOVED:org_id" in bad.breaking_governance_changes
+    assert "DEFAULT_FILTER_WEAKENED_OR_REMOVED:exclude_internal_tests" in bad.breaking_governance_changes
+
+    # 3. Lineage graph endpoint returns all 10 OKF concepts, Ossie models, tables, and Mermaid
+    client = TestClient(create_app(REPO_ROOT))
+    g = client.get("/v1/graph")
+    assert g.status_code == 200
+    body = g.json()
+    assert body["node_count"] >= 20
+    assert "flowchart LR" in body["mermaid"]
+    assert "concept.net_revenue" in {n["id"] for n in body["nodes"]}
+
+
+def test_prometheus_metrics_otel_spans_and_sqlite_durable_receipts(tmp_path: Path) -> None:
+    receipt_db = tmp_path / "receipts.sqlite"
+    otel_file = tmp_path / "spans.jsonl"
+
+    app = create_app(REPO_ROOT, receipt_db_path=receipt_db, otel_span_file=otel_file)
+    client = TestClient(app)
+
+    # 1. Execute one VERIFIED query and one DENIED RLS query
+    r1 = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.net_revenue", "user_id": "alice", "role": "finance_analyst", "org_id": "org-us"},
+        headers={"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+    )
+    assert r1.json()["status"] == "VERIFIED"
+    r2 = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.net_revenue", "user_id": "alice", "role": "finance_analyst", "org_id": "org-us", "filters": {"org_id": "org-eu"}},
+    )
+    assert r2.json()["status"] == "DENIED"
+
+    # 2. Check Prometheus /metrics exposition
+    m = client.get("/metrics")
+    assert m.status_code == 200
+    assert 'semantic_trust_queries_total{status="VERIFIED",concept_id="concept.net_revenue"} 1' in m.text
+    assert 'semantic_trust_denials_total{concept_id="concept.net_revenue"} 1' in m.text
+    assert "semantic_trust_query_latency_ms_count 2" in m.text
+
+    # 3. Check OpenTelemetry JSONL spans written with W3C trace_id
+    spans = [json.loads(line) for line in otel_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(spans) == 2
+    assert spans[0]["trace_id"] == "4bf92f3577b34da6a3ce929d0e0e4736"
+
+    # 4. Verify SQLite receipt persistence across process restarts
+    reloaded = ReceiptLedger(sqlite_path=receipt_db)
+    ok, _ = reloaded.verify_chain()
+    assert ok is True
+    assert len(reloaded.entries) == 2
+    reloaded.close()
+
+
+def test_enforced_jwt_auth_prevents_role_spoofing_and_enforces_rate_limit() -> None:
+    custom_auth = SemanticAuthenticator(
+        jwt_secret="unit-test-secret",
+        api_keys={
+            "key-alice": ApiKeyIdentity(
+                api_key="key-alice",
+                principal=Principal(user_id="alice", role="finance_analyst", org_id="org-us"),
+                rate_limit_rpm=2,
+            )
+        },
+    )
+    app = create_app(REPO_ROOT, auth_enforced=True, authenticator=custom_auth)
+    client = TestClient(app)
+
+    # 1. Missing credential -> 401
+    unauth = client.post("/v1/query", json={"concept_id": "concept.net_revenue"})
+    assert unauth.status_code == 401
+
+    # 2. Mint HS256 Bearer JWT for alice (finance_analyst)
+    tok_resp = client.post("/v1/auth/token", json={"api_key": "key-alice"})
+    assert tok_resp.status_code == 200
+    jwt_token = tok_resp.json()["access_token"]
+
+    # 3. Spoofing role='executive' in JSON body MUST be ignored (JWT proves alice is finance_analyst -> gross_margin DENIED)
+    spoof = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.gross_margin", "role": "executive", "allow_cross_org": True},
+        headers={"Authorization": f"Bearer {jwt_token}"},
+    )
+    assert spoof.status_code == 200
+    assert spoof.json()["status"] == "DENIED"
+
+    # 4. Third request within 60s exceeds rpm=2 -> 429 Too Many Requests
+    rate_limited = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.net_revenue"},
+        headers={"Authorization": f"Bearer {jwt_token}"},
+    )
+    assert rate_limited.status_code == 429
+
+
+def test_production_preflight_all_six_gates_pass() -> None:
+    client = TestClient(create_app(REPO_ROOT))
+    r = client.get("/v1/preflight")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["passed"] is True
+    assert body["gates_passed"] == 6
+    assert body["gates_total"] == 6
 
 def test_override_rule_failures_return_client_errors_not_500() -> None:
     client = TestClient(create_app(), raise_server_exceptions=False)

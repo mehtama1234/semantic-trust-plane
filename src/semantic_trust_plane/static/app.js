@@ -339,13 +339,13 @@ const EV = [
   ['Locked accuracy checks', '3 of 3 pass', 'eval_gate.py:61, 81, 102 · re-run here', 'worked'],
   ['Red-team probes blocked', '6 of 6', 'eval_gate.py:126–203 · re-run here', 'worked'],
   ['Q3 net revenue, org-us', 'Enterprise 2.5M · SMB 1.7M', 'eval_gate.py:48–62 · re-run via /v1/ask', 'worked'],
-  ['Concepts the gate exercises', '3 of 10', 'eval_gate.py:48–199 (net revenue, inventory at risk, gross margin) · README.md:13', 'sourced'],
+  ['Concepts the gate exercises', '3 of 10', 'eval_gate.py:48–199 (net revenue, inventory at risk, gross margin)', 'sourced'],
   ['Net revenue freshness limit', '24 h', 'okf/finance/net_revenue.md:17', 'sourced'],
   ['Inventory-at-risk freshness limit', '12 h', 'okf/supply_chain/inventory_at_risk.md · GET /v1/concepts', 'sourced'],
-  ['SQL dialects compiled', 'sqlite · duckdb · postgres · snowflake · bigquery', 'ossie_compiler.py:166–170', 'sourced'],
-  ['Ledger genesis', '"GENESIS"', 'ledger.py:27, 47', 'sourced'],
-  ['Merkle root of an empty ledger', 'SHA-256("EMPTY_LEDGER")', 'ledger.py:66–69', 'sourced'],
-  ['Test suite', '12 passed', 'tests/test_trust_plane.py · re-run here', 'worked'],
+  ['SQL dialects compiled', 'sqlite · duckdb · postgres · snowflake · bigquery · databricks', 'ossie_compiler.py:166–169', 'sourced'],
+  ['Ledger genesis', '"GENESIS"', 'ledger.py:127, 159', 'sourced'],
+  ['Merkle root of an empty ledger', 'SHA-256("EMPTY_LEDGER")', 'ledger.py:182–184', 'sourced'],
+  ['Test suite', '112 passed', 'tests/ · re-run here (pyarrow installed; see Open items)', 'worked'],
   ['Shared receipt chain with the firewall', 'cross-anchored · tamper and gap checks', 'peer_chain.py:80–118 · POST /v1/anchors, /v1/anchors/verify · tests/test_peer_chain.py', 'worked'],
   ['Query latency', '—', 'no benchmark in this repo', 'unknown']
 ];
@@ -401,7 +401,7 @@ const VIEWS = {
   ask: (r) => viewDecision(r.decision, `<dl class="kv"><dt>Question</dt><dd>${esc(r.question)}</dd><dt>Resolved to</dt><dd class="mono">${esc(r.nl_resolution.matched_concept_id || '— no concept matched')} · confidence ${Number(r.nl_resolution.confidence).toFixed(2)}<br>group by ${esc((r.nl_resolution.group_by || []).join(', ') || '—')} · filters ${esc(JSON.stringify(r.nl_resolution.filters || {}))}</dd></dl>`),
   query: (d) => viewDecision(d),
   compile: (r) => r.status === 'COMPILED'
-    ? `<div class="result-head"><div><span class="eyebrow">${esc(r.concept_id)} · ${esc(r.dialect)} · live</span><h3 style="margin-top:4px">Compiled from the attested model</h3></div><span class="stamp">COMPILED</span></div><dl class="kv"><dt>SQL</dt><dd><pre class="pre">${esc(r.sql)}</pre></dd><dt>Params</dt><dd class="mono">${esc(JSON.stringify(r.params))}</dd><dt>Ossie SHA-256</dt><dd class="mono">${esc(r.ossie_sha256)}</dd></dl><p class="note">Preview only: nothing is executed and no receipt is written (api.py:103–133).</p>`
+    ? `<div class="result-head"><div><span class="eyebrow">${esc(r.concept_id)} · ${esc(r.dialect)} · live</span><h3 style="margin-top:4px">Compiled from the attested model</h3></div><span class="stamp">COMPILED</span></div><dl class="kv"><dt>SQL</dt><dd><pre class="pre">${esc(r.sql)}</pre></dd><dt>Params</dt><dd class="mono">${esc(JSON.stringify(r.params))}</dd><dt>Ossie SHA-256</dt><dd class="mono">${esc(r.ossie_sha256)}</dd></dl><p class="note">Preview only: nothing is executed and no receipt is written (api.py:280–311).</p>`
     : `<div class="result-head"><div><span class="eyebrow">compile · live</span><h3 style="margin-top:4px">Not compiled</h3></div><span class="stamp">${esc(r.status)}</span></div><p>${esc(r.reason)}</p>`,
   gate: (g) => `<div class="result-head"><div><span class="eyebrow">locked gate · live</span><h3 style="margin-top:4px">${g.accuracy_passed} of ${g.accuracy_total} accuracy · ${g.red_team_blocked} of ${g.red_team_total} red-team</h3></div><span class="stamp">${g.passed ? 'PASS' : 'FAIL'}</span></div>
     <ol class="steps">${g.checks.map((c, i) => `<li><span class="n">${i + 1}</span><div><strong>${esc(c.name)}</strong> <span class="mono">${c.passed ? 'pass' : 'FAIL'} · ${esc(c.category)}</span><p>${esc(c.detail)}</p></div></li>`).join('')}</ol>

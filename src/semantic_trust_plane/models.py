@@ -139,3 +139,51 @@ class QueryDecision:
     receipt_index: int
     abstention_or_denial_reason: str | None = None
     recommended_next_step: str | None = None
+
+
+@dataclass(frozen=True)
+class FederatedSubQuery:
+    concept_id: str
+    dialect: str
+    group_by: tuple[str, ...] = ()
+    filters: dict[str, str] = field(default_factory=dict)
+    requested_fields: tuple[str, ...] = ()
+    requested_epistemic_label: str | None = None
+    alias: str | None = None
+
+
+@dataclass(frozen=True)
+class FederatedQueryRequest:
+    principal: Principal
+    sub_queries: tuple[FederatedSubQuery, ...]
+    join_keys: tuple[str, ...] = ("org_id",)
+    join_type: Literal["INNER", "LEFT"] = "INNER"
+    traceparent: str = ""
+
+
+@dataclass(frozen=True)
+class SubQueryExecutionReceipt:
+    concept_id: str
+    dialect: str
+    execution_mode: Literal["live", "simulator"]
+    status: DecisionStatus
+    okf_sha256: str | None
+    ossie_sha256: str | None
+    sql_sha256: str | None
+    compiled_sql: str | None
+    row_count: int
+    rows_sha256: str
+    rows: list[dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class FederatedQueryDecision:
+    status: DecisionStatus
+    summary: str
+    rows: list[dict[str, Any]]
+    sub_receipts: list[SubQueryExecutionReceipt]
+    federated_merkle_root: str
+    receipt_hash: str
+    receipt_index: int
+    policy_checks: list[str]
+    abstention_or_denial_reason: str | None = None

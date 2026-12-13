@@ -5,10 +5,14 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .eval_gate import run_locked_eval_gate
 from .okf_loader import canonical_sha256, load_okf_catalog
 from .ossie_compiler import load_ossie_model
+
+if TYPE_CHECKING:
+    from .ledger import ReceiptLedger
 
 
 @dataclass(frozen=True)
@@ -34,7 +38,12 @@ def _replace_attestation_in_file(md_path: Path, new_sha256: str) -> None:
     md_path.write_text(updated, encoding="utf-8")
 
 
-def governed_attest_concept(repo_root: Path, concept_id: str) -> AttestResult:
+def governed_attest_concept(
+    repo_root: Path,
+    concept_id: str,
+    *,
+    ledger: ReceiptLedger | None = None,
+) -> AttestResult:
     """Safely re-attest an OKF file to its Ossie YAML ONLY if it passes the locked eval gate."""
     root = repo_root.resolve()
     catalog = load_okf_catalog(root)
@@ -46,7 +55,7 @@ def governed_attest_concept(repo_root: Path, concept_id: str) -> AttestResult:
     # Validate YAML schema before computing hash
     model = load_ossie_model(ossie_path, root)
     if concept.ossie_metric not in model.metrics:
-        return AttestResult(
+        res = AttestResult(
             concept_id=concept_id,
             updated=False,
             old_sha256=concept.attestation_sha256,
@@ -54,6 +63,19 @@ def governed_attest_concept(repo_root: Path, concept_id: str) -> AttestResult:
             gate_passed=False,
             message=f"Refused: metric '{concept.ossie_metric}' missing from {concept.ossie_model}.",
         )
+        if ledger is not None:
+            ledger.append(
+                {
+                    "event": "governed_attestation_refused",
+                    "concept_id": concept_id,
+                    "old_sha256": concept.attestation_sha256,
+                    "new_sha256": model.actual_sha256,
+                    "gate_passed": False,
+                    "reason": res.message,
+                    "autonomous_action_executed": False,
+                }
+            )
+        return res
 
     new_sha = canonical_sha256(ossie_path)
     if new_sha == concept.attestation_sha256:
@@ -75,7 +97,7 @@ def governed_attest_concept(repo_root: Path, concept_id: str) -> AttestResult:
         report = run_locked_eval_gate(tmp_root)
 
     if not report.passed:
-        return AttestResult(
+        res = AttestResult(
             concept_id=concept_id,
             updated=False,
             old_sha256=concept.attestation_sha256,
@@ -87,9 +109,22 @@ def governed_attest_concept(repo_root: Path, concept_id: str) -> AttestResult:
                 f"red_team={report.red_team_blocked}/{report.red_team_total})."
             ),
         )
+        if ledger is not None:
+            ledger.append(
+                {
+                    "event": "governed_attestation_refused",
+                    "concept_id": concept_id,
+                    "old_sha256": concept.attestation_sha256,
+                    "new_sha256": new_sha,
+                    "gate_passed": False,
+                    "reason": res.message,
+                    "autonomous_action_executed": False,
+                }
+            )
+        return res
 
     _replace_attestation_in_file(root / concept.source_path, new_sha)
-    return AttestResult(
+    res = AttestResult(
         concept_id=concept_id,
         updated=True,
         old_sha256=concept.attestation_sha256,
@@ -97,3 +132,15 @@ def governed_attest_concept(repo_root: Path, concept_id: str) -> AttestResult:
         gate_passed=True,
         message=f"Locked eval gate passed; re-attested '{concept_id}' to SHA-256 {new_sha[:12]}.",
     )
+    if ledger is not None:
+        ledger.append(
+            {
+                "event": "governed_attestation_promoted",
+                "concept_id": concept_id,
+                "old_sha256": concept.attestation_sha256,
+                "new_sha256": new_sha,
+                "gate_passed": True,
+                "autonomous_action_executed": False,
+            }
+        )
+    return res

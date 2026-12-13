@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from .models import (
 )
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import compile_ossie_sql, verify_attestation
+from .telemetry import SemanticTelemetry
 
 
 class SemanticTrustEngine:
@@ -27,6 +29,7 @@ class SemanticTrustEngine:
         repo_root: Path,
         warehouse_conn: sqlite3.Connection | WarehouseBackend,
         ledger: ReceiptLedger | None = None,
+        telemetry: SemanticTelemetry | None = None,
     ) -> None:
         self.repo_root = repo_root.resolve()
         if isinstance(warehouse_conn, sqlite3.Connection):
@@ -36,6 +39,7 @@ class SemanticTrustEngine:
             self.backend = warehouse_conn
             self.conn = None
         self.ledger = ledger if ledger is not None else ReceiptLedger()
+        self.telemetry = telemetry if telemetry is not None else SemanticTelemetry()
 
     def load_catalog(self) -> dict[str, OKFConcept]:
         return load_okf_catalog(self.repo_root)
@@ -49,6 +53,7 @@ class SemanticTrustEngine:
         return checks
 
     def execute(self, request: QueryRequest) -> QueryDecision:
+        self._exec_start_ts = time.perf_counter()
         catalog = self.load_catalog()
         policy_checks: list[str] = []
 
@@ -284,6 +289,15 @@ class SemanticTrustEngine:
                 "autonomous_action_executed": False,
             }
         )
+        t0 = getattr(self, "_exec_start_ts", None)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3) if t0 is not None else 0.0
+        self.telemetry.record_decision(
+            status=str(status),
+            concept_id=request.concept_id,
+            latency_ms=latency_ms,
+            traceparent=request.traceparent,
+            policy_checks=policy_checks,
+        )
         return QueryDecision(
             status=status,
             concept_id=request.concept_id,
@@ -299,4 +313,120 @@ class SemanticTrustEngine:
             receipt_index=idx,
             abstention_or_denial_reason=abstention_or_denial_reason,
             recommended_next_step=recommended_next_step,
+        )
+
+    def create_federated_engine(self, backends: Any = None) -> Any:
+        from .federated import FederatedTrustEngine
+
+        return FederatedTrustEngine(
+            self.repo_root,
+            backends=backends,
+            ledger=self.ledger,
+            telemetry=self.telemetry,
+        )
+
+    def create_action_manager(
+        self,
+        connector: Any = None,
+        *,
+        sqlite_path: Path | None = None,
+        signing_secret: str = "dev-local-hmac-key",
+        signer_keys: dict[str, Any] | None = None,
+    ) -> Any:
+        from .action_contracts import ActionContractManager
+
+        return ActionContractManager(
+            self.repo_root,
+            self.ledger,
+            connector=connector,
+            sqlite_path=sqlite_path,
+            signing_secret=signing_secret,
+            signer_keys=signer_keys,
+        )
+
+    def create_self_healing_orchestrator(
+        self,
+        *,
+        signing_secret: str = "dev-local-hmac-key",
+        meridian_evaluator: Any = None,
+        dataforge_bridge: Any = None,
+        vericite_sync: Any = None,
+        override_queue: Any = None,
+        overrides_db_path: Path | None = None,
+    ) -> Any:
+        from .self_healing import SelfHealingOrchestrator
+
+        return SelfHealingOrchestrator(
+            self.repo_root,
+            ledger=self.ledger,
+            signing_secret=signing_secret,
+            meridian_evaluator=meridian_evaluator,
+            dataforge_bridge=dataforge_bridge,
+            vericite_sync=vericite_sync,
+            override_queue=override_queue,
+            overrides_db_path=overrides_db_path,
+        )
+
+    def export_signed_audit_bundle(
+        self,
+        dest_path: Path | None = None,
+        *,
+        signer: Any = None,
+        cosign_attestor: Any = None,
+        tee_attestor: Any = None,
+    ) -> dict[str, Any]:
+        checks = self.verify_all_attestations()
+        catalog = self.load_catalog()
+        okf_atts = [
+            {
+                "concept_id": c.concept_id,
+                "okf_sha256": catalog[c.concept_id].doc_sha256 if c.concept_id in catalog else "",
+                "ossie_sha256": c.actual_sha256,
+            }
+            for c in checks
+        ]
+        return self.ledger.export_audit_bundle(
+            dest_path=dest_path,
+            signer=signer,
+            cosign_attestor=cosign_attestor,
+            tee_attestor=tee_attestor,
+            okf_attestations=okf_atts,
+        )
+
+
+class TrustControlPlane:
+    """Unified control-plane wiring Engine, Federated Engine, Action Contracts, and Self-Healing."""
+
+    def __init__(
+        self,
+        repo_root: Path,
+        warehouse_conn: sqlite3.Connection | WarehouseBackend | None = None,
+        *,
+        backends: Any = None,
+        connector: Any = None,
+        ledger: ReceiptLedger | None = None,
+        telemetry: SemanticTelemetry | None = None,
+        action_db_path: Path | None = None,
+        signing_secret: str = "dev-local-hmac-key",
+    ) -> None:
+        from .overrides import OverrideGovernanceQueue
+        from .warehouse import init_warehouse
+
+        conn = warehouse_conn if warehouse_conn is not None else init_warehouse(":memory:")
+        self.engine = SemanticTrustEngine(
+            repo_root=repo_root,
+            warehouse_conn=conn,
+            ledger=ledger,
+            telemetry=telemetry,
+        )
+        self.federated = self.engine.create_federated_engine(backends=backends)
+        self.actions = self.engine.create_action_manager(
+            connector=connector,
+            sqlite_path=action_db_path,
+            signing_secret=signing_secret,
+        )
+        self.proposals = OverrideGovernanceQueue(self.engine.ledger, signing_secret=signing_secret)
+        self.healing = self.engine.create_self_healing_orchestrator(
+            signing_secret=signing_secret,
+            override_queue=self.proposals,
         )

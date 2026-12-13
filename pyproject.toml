@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "semantic-trust-plane"
-version = "0.1.0"
+version = "1.0.0"
 description = "Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane (OKF + Apache Ossie + SHA-256 Attestation + RLS + Locked-Exam CI)"
 readme = "README.md"
 requires-python = ">=3.11"
