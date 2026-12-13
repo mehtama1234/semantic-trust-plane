@@ -345,7 +345,7 @@ const EV = [
   ['SQL dialects compiled', 'sqlite · duckdb · postgres · snowflake · bigquery · databricks', 'ossie_compiler.py:166–169', 'sourced'],
   ['Ledger genesis', '"GENESIS"', 'ledger.py:127, 159', 'sourced'],
   ['Merkle root of an empty ledger', 'SHA-256("EMPTY_LEDGER")', 'ledger.py:182–184', 'sourced'],
-  ['Test suite', '112 passed', 'tests/ · re-run here (pyarrow installed; see Open items)', 'worked'],
+  ['Test suite', '110 passed, 1 skipped without Playwright', 'tests/ · re-run here from a fresh .[dev] install', 'worked'],
   ['Shared receipt chain with the firewall', 'cross-anchored · tamper and gap checks', 'peer_chain.py:80–118 · POST /v1/anchors, /v1/anchors/verify · tests/test_peer_chain.py', 'worked'],
   ['Query latency', '—', 'no benchmark in this repo', 'unknown']
 ];

@@ -114,11 +114,10 @@ merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
   </p>
   <div class="scroll" style="margin-top:12px"><table class="stack" id="evTable"><thead><tr><th>Claim</th><th>Value</th><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div>
   <h2 style="margin-top:44px">Open items</h2>
-  <div class="catch">
-    <article><span class="ev conflict"><i></i>conflict</span><h3 style="margin-top:10px">Test dependency missing from dev extras</h3><p>tests/test_r1_federated_warehouses.py imports pyarrow, but the dev extras in pyproject.toml do not list it, so <code>pip install -e ".[dev]"</code> then <code>pytest</code> stops at collection, as in CI. With pyarrow installed, all 112 tests pass.</p></article>
-  </div>
+  <p class="lead">None. Everything found in review is listed below as corrected.</p>
   <h3 style="margin-top:24px">Corrected</h3>
   <ul class="steps" style="list-style:none">
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Test dependency</strong><p>pyarrow is now in the dev extras (pyproject.toml), so <code>pip install -e ".[dev]"</code> then <code>pytest</code> collects every test, as CI does.</p></div></li>
     <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Shared receipt chain</strong><p>The plane’s ledger and the firewall’s audit log now anchor each other’s head. POST /v1/anchors/verify re-checks both chains and every anchor, and reports tampering or gaps (peer_chain.py:65–118).</p></div></li>
     <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Override rule failures</strong><p>A short rationale or signature meaning now returns 400, an unauthorised reviewer 403 and an unknown proposal 404, each with the reason (api.py:703–734). They used to surface as HTTP 500.</p></div></li>
     <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Gate coverage</strong><p>The README no longer says every change must pass the gate. The accuracy checks and red-team probes exercise 3 of the 10 concepts (eval_gate.py:48–199); the rest are covered by attestation only.</p></div></li>
