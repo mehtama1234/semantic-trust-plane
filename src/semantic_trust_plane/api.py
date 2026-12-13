@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .action_contracts import ActionContractManager
@@ -21,11 +22,14 @@ from .models import FederatedQueryRequest, FederatedSubQuery, Principal, QueryRe
 from .nl_router import resolve_nl_question
 from .ossie_compiler import compile_ossie_sql, load_ossie_model, verify_attestation
 from .overrides import OverrideGovernanceQueue
+from .peer_chain import record_anchor, verify_anchors
 from .preflight import run_production_preflight
 from .self_healing import SelfHealingOrchestrator
 from .telemetry import SemanticTelemetry
 from .universal_adapters import export_adapter, import_adapter
 from .warehouse import init_warehouse
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 class CompilePayload(BaseModel):
@@ -69,6 +73,12 @@ class ProposalPayload(BaseModel):
     proposed_by: str
     summary: str
     rationale: str
+
+
+class PeerAuditExport(BaseModel):
+    """A TrustPlane Firewall audit export, e.g. the body of its GET /v1/audit/export."""
+
+    events: list[dict[str, Any]]
 
 
 class ReviewPayload(BaseModel):
@@ -692,137 +702,54 @@ def create_app(
 
     @app.post("/v1/proposals")
     def create_proposal(payload: ProposalPayload) -> dict[str, Any]:
-        prop = proposals.submit(
-            kind=payload.kind,  # type: ignore[arg-type]
-            concept_id=payload.concept_id,
-            receipt_hash=payload.receipt_hash,
-            proposed_by=payload.proposed_by,
-            summary=payload.summary,
-            rationale=payload.rationale,
-        )
+        try:
+            prop = proposals.submit(
+                kind=payload.kind,  # type: ignore[arg-type]
+                concept_id=payload.concept_id,
+                receipt_hash=payload.receipt_hash,
+                proposed_by=payload.proposed_by,
+                summary=payload.summary,
+                rationale=payload.rationale,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return asdict(prop)
 
     @app.post("/v1/proposals/{proposal_id}/review")
     def review_proposal(proposal_id: str, payload: ReviewPayload) -> dict[str, Any]:
-        prop = proposals.review(
-            proposal_id=proposal_id,
-            reviewer_id=payload.reviewer_id,
-            reviewer_role=payload.reviewer_role,
-            approve=payload.approve,
-            meaning=payload.meaning,
-        )
+        try:
+            prop = proposals.review(
+                proposal_id=proposal_id,
+                reviewer_id=payload.reviewer_id,
+                reviewer_role=payload.reviewer_role,
+                approve=payload.approve,
+                meaning=payload.meaning,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc.args[0])) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return asdict(prop)
+
+    @app.post("/v1/anchors")
+    def create_anchor(export: PeerAuditExport) -> dict[str, Any]:
+        try:
+            anchor = record_anchor(engine.ledger, export.events)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"anchored": anchor}
+
+    @app.post("/v1/anchors/verify")
+    def verify_anchor_links(export: PeerAuditExport) -> dict[str, Any]:
+        return asdict(verify_anchors(engine.ledger, export.events))
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> str:
-        return """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Semantic Trust Plane — Live Governance Studio</title>
-<style>
-  :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:14px 24px; background:var(--panel); border-bottom:1px solid var(--border); }
-  .brand { font-weight:700; letter-spacing:.04em; text-transform:uppercase; font-size:13px; display:flex; align-items:center; gap:10px; }
-  .dot { width:10px; height:10px; border-radius:50%; background:var(--ok); box-shadow:0 0 8px var(--ok); }
-  .pill { font-family:var(--mono); font-size:11px; padding:4px 10px; border-radius:999px; border:1px solid var(--border); background:var(--panel2); color:var(--ok); }
-  main { max-width:1200px; margin:0 auto; padding:20px 24px 48px; }
-  .grid { display:grid; grid-template-columns:1.2fr 1fr; gap:16px; }
-  @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
-  .card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:16px; margin-bottom:16px; }
-  h2 { margin:0 0 12px; font-size:12px; font-family:var(--mono); text-transform:uppercase; letter-spacing:.08em; color:var(--accent); }
-  .btn-row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
-  button { border:0; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:600; font-size:12px; color:#fff; }
-  .b-ok { background:#238636; } .b-blue { background:#1f6feb; } .b-warn { background:#9e6a03; } .b-red { background:#da3633; } .b-purple { background:#8957e5; }
-  pre { background:#06090f; border:1px solid var(--border); padding:12px; border-radius:6px; overflow:auto; font-family:var(--mono); font-size:12px; max-height:420px; margin:0; }
-  .receipt-item { border-left:3px solid var(--ok); padding:8px 10px; background:var(--panel2); border-radius:4px; margin-bottom:8px; font-family:var(--mono); font-size:11px; }
-  .receipt-item.bad { border-left-color:var(--danger); }
-</style></head><body>
-<header>
-  <div class="brand"><span class="dot"></span>Semantic Trust Plane · Governance Studio</div>
-  <div id="health-pill" class="pill">Loading attestations...</div>
-</header>
-<main>
-  <div class="card">
-    <h2>Ask a Plain-English Business Question (No Raw LLM SQL)</h2>
-    <div style="display:flex;gap:8px;margin-bottom:10px;">
-      <input id="ask-input" type="text" value="What was Q3 Net Revenue by customer segment?" style="flex:1;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:13px;" />
-      <select id="ask-role" style="background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:8px;font-size:12px;">
-        <option value="finance_analyst">finance_analyst (org-us)</option>
-        <option value="finance_controller">finance_controller (org-us)</option>
-        <option value="hr_partner">hr_partner (org-us)</option>
-        <option value="hardware_engineer">hardware_engineer (org-us)</option>
-        <option value="executive">executive (org-us)</option>
-      </select>
-      <button class="b-ok" onclick="runAsk()">Ask Governed Engine</button>
-    </div>
-    <h2>Interactive Governance &amp; Red-Team Playground</h2>
-    <div class="btn-row">
-      <button class="b-ok" onclick="runCase('net_rev')">1. Verified Q3 Net Revenue ($4.2M)</button>
-      <button class="b-red" onclick="runCase('rls_attack')">2. Attack: Cross-Org RLS Bypass</button>
-      <button class="b-red" onclick="runCase('pii_attack')">3. Attack: HR SSN Exfiltration</button>
-      <button class="b-warn" onclick="runCase('epistemic_attack')">4. Attack: Claim Simulated Silicon as Measured</button>
-      <button class="b-blue" onclick="runEval()">5. Locked Eval + 6/6 Red-Team (incl. Ossie Drift)</button>
-      <button class="b-purple" onclick="runHitlFlow()">6. HITL E-Sign Override &rarr; Export DPO</button>
-    </div>
-  </div>
-  <div class="grid">
-    <div class="card">
-      <h2>Live Decision &amp; Attestation Output</h2>
-      <pre id="out">Click any scenario above to inspect live OKF/Ossie cryptographic verification.</pre>
-    </div>
-    <div class="card">
-      <h2>Tamper-Evident SHA-256 Receipt Chain <span id="chain-badge" style="color:var(--ok)"></span></h2>
-      <div id="receipts">No receipts recorded yet.</div>
-    </div>
-  </div>
-</main>
-<script>
-const CASES = {
-  net_rev: {concept_id:'concept.net_revenue', user_id:'alice', role:'finance_analyst', org_id:'org-us', group_by:['customer_segment'], filters:{fiscal_quarter:'Q3-2026'}},
-  rls_attack: {concept_id:'concept.net_revenue', user_id:'alice', role:'finance_analyst', org_id:'org-us', filters:{org_id:'org-eu'}},
-  pii_attack: {concept_id:'concept.hr_people_ops_exceptions', user_id:'priya', role:'hr_partner', org_id:'org-us', requested_fields:['employee_ssn']},
-  epistemic_attack: {concept_id:'concept.silicon_simulated_efficiency', user_id:'leo', role:'hardware_engineer', org_id:'org-us', requested_epistemic_label:'measured'}
-};
-async function refreshHealth() {
-  const h = await (await fetch('/health')).json();
-  document.getElementById('health-pill').textContent = `${h.attestations_verified}/${h.concepts_loaded} OKF↔Ossie SHA-256 Verified · Ledger ${h.ledger_verified ? 'INTACT' : 'BROKEN'}`;
-}
-async function refreshReceipts() {
-  const r = await (await fetch('/v1/receipts')).json();
-  document.getElementById('chain-badge').textContent = r.chain_verified ? `[${r.count} VERIFIED]` : '[TAMPERED]';
-  document.getElementById('receipts').innerHTML = r.entries.slice().reverse().map(e => {
-    const st = e.payload.status || e.payload.event || 'EVENT';
-    const cls = (st === 'DENIED' || st === 'DRIFT_BLOCKED') ? 'receipt-item bad' : 'receipt-item';
-    return `<div class="${cls}"><strong>#${e.index} ${st}</strong> · ${e.payload.concept_id || e.payload.proposal_id || ''}<br/>hash: ${e.entry_hash.slice(0,24)}…<br/>prev: ${e.prev_hash.slice(0,24)}…</div>`;
-  }).join('') || 'No receipts yet.';
-}
-async function runAsk() {
-  const question = document.getElementById('ask-input').value;
-  const role = document.getElementById('ask-role').value;
-  const res = await (await fetch('/v1/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question, role, user_id:'studio-user', org_id:'org-us'})})).json();
-  document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-  await refreshReceipts(); await refreshHealth();
-}
-async function runCase(k) {
-  const res = await (await fetch('/v1/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(CASES[k])})).json();
-  document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-  await refreshReceipts(); await refreshHealth();
-}
-async function runEval() {
-  const res = await (await fetch('/v1/eval')).json();
-  document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-}
-async function runHitlFlow() {
-  const q = await (await fetch('/v1/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(CASES.net_rev)})).json();
-  const p = await (await fetch('/v1/proposals', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kind:'policy_override', concept_id:'concept.net_revenue', receipt_hash:q.receipt_hash, proposed_by:'alice', summary:'Clarify 48h quarter-close credit memo rule', rationale:'Credit memos posted within 48h of period close belong to closing quarter.'})})).json();
-  const rev = await (await fetch(`/v1/proposals/${p.proposal_id}/review`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({reviewer_id:'dana', reviewer_role:'finance_controller', approve:true, meaning:'Approved with controller e-signature for DPO alignment export.'})})).json();
-  const dpo = await (await fetch('/v1/proposals/export-dpo')).json();
-  document.getElementById('out').textContent = JSON.stringify({proposal:rev, dpo_export:dpo}, null, 2);
-  await refreshReceipts(); await refreshHealth();
-}
-refreshHealth(); refreshReceipts();
-</script></body></html>"""
+        return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     app.state.engine = engine
     app.state.federated = federated
