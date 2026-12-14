@@ -42,7 +42,7 @@ def base_url() -> Iterator[str]:
     deadline = time.time() + 10
     while not server.started and time.time() < deadline:
         time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}/"
+    yield f"http://127.0.0.1:{port}/s2s/"
     server.should_exit = True
     thread.join(timeout=5)
 

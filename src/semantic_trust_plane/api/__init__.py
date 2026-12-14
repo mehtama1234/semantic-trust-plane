@@ -437,6 +437,13 @@ def create_app(
     for router in ALL_ROUTERS:
         app.include_router(router)
 
+    static_dir = Path(__file__).resolve().parents[1] / "static"
+    if static_dir.is_dir():
+        from fastapi.staticfiles import StaticFiles
+
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+        app.mount("/s2s", StaticFiles(directory=str(static_dir), html=True), name="s2s")
+
     # Wire container and all backwards-compatible app.state attributes
     app.state.container = container
     app.state.engine = engine
