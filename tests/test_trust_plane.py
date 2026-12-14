@@ -600,3 +600,42 @@ def test_production_preflight_all_six_gates_pass() -> None:
     assert body["gates_passed"] == 6
     assert body["gates_total"] == 6
 
+def test_override_rule_failures_return_client_errors_not_500() -> None:
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    q = client.post(
+        "/v1/query",
+        json={"concept_id": "concept.net_revenue", "user_id": "studio-user", "role": "finance_analyst", "org_id": "org-us"},
+    ).json()
+    base = {
+        "kind": "policy_override",
+        "concept_id": "concept.net_revenue",
+        "receipt_hash": q["receipt_hash"],
+        "proposed_by": "studio-user",
+        "summary": "Clarify quarter-close rule",
+    }
+
+    short = client.post("/v1/proposals", json={**base, "rationale": "too short"})
+    assert short.status_code == 400
+    assert "at least 10 characters" in short.json()["detail"]
+
+    ok = client.post("/v1/proposals", json={**base, "rationale": "Credit memos within 48h belong to the closing quarter."})
+    assert ok.status_code == 200
+    pid = ok.json()["proposal_id"]
+    review = {"reviewer_id": "studio-reviewer", "approve": True, "meaning": "Approved after reviewing the receipt."}
+
+    unknown = client.post("/v1/proposals/PROP-9999/review", json={**review, "reviewer_role": "finance_controller"})
+    assert unknown.status_code == 404
+    assert "PROP-9999" in unknown.json()["detail"]
+
+    forbidden = client.post(f"/v1/proposals/{pid}/review", json={**review, "reviewer_role": "finance_analyst"})
+    assert forbidden.status_code == 403
+    assert "not authorized" in forbidden.json()["detail"]
+
+    short_meaning = client.post(
+        f"/v1/proposals/{pid}/review", json={**review, "reviewer_role": "finance_controller", "meaning": "ok"}
+    )
+    assert short_meaning.status_code == 400
+
+    signed = client.post(f"/v1/proposals/{pid}/review", json={**review, "reviewer_role": "finance_controller"})
+    assert signed.status_code == 200
+    assert signed.json()["status"] == "APPROVED"

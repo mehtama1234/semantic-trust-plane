@@ -11,6 +11,7 @@ from ...ledger import ReceiptLedger
 from ...models import Principal
 from ...observatory import MESH_VERSION
 from ...ossie_compiler import load_ossie_model
+from ...peer_chain import record_anchor, verify_anchors
 from ...proof_exchange import ClaimVerifier
 from ...universal_adapters import export_adapter, import_adapter
 from ..deps import AppContainer, get_container, resolve_principal
@@ -1329,3 +1330,29 @@ def delegation_revoke(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/v1/anchors")
+def create_anchor(
+    payload: dict[str, Any] = Body(...),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    events = payload.get("events", [])
+    if not isinstance(events, list):
+        raise HTTPException(status_code=400, detail="events must be a list")
+    try:
+        anchor = record_anchor(container.engine.ledger, events)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"anchored": anchor}
+
+
+@router.post("/v1/anchors/verify")
+def verify_anchor_links(
+    payload: dict[str, Any] = Body(...),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    events = payload.get("events", [])
+    if not isinstance(events, list):
+        raise HTTPException(status_code=400, detail="events must be a list")
+    return asdict(verify_anchors(container.engine.ledger, events))

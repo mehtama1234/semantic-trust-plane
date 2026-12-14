@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Semantic Trust Plane — governance studio</title>
+<meta name="description" content="The live governance studio of the Semantic Trust Plane, the platform under the TrustPlane firewall. Run governed queries and plain-English questions, compile SQL, run the locked gate, sign overrides and read the receipt ledger, drawn as a warm paper technical drawing.">
+<link rel="icon" href="data:,">
+<link rel="preload" href="/static/fonts/Fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top"><div class="wrap bar">
+  <a class="mark" href="#home">Trust<i>Plane</i><small>semantic plane</small></a>
+  <span class="hdr-status" id="hdrStatus" aria-live="polite">connecting…</span>
+  <button class="btn menu-btn" id="menuBtn" aria-expanded="false" aria-controls="mainNav">Menu</button>
+  <nav class="main" id="mainNav" aria-label="Pages">
+    <a href="#home">Home</a><a href="#how">How it works</a><a href="#evidence">Evidence</a><a href="#app">Studio</a><a href="#deck">Deck</a><a href="#test">Test</a>
+  </nav>
+</div></header>
+<div class="corner" aria-hidden="true">s2s · v1 · live API</div>
+
+<main id="main">
+<!-- HOME -->
+<section class="page wrap" id="p-home" data-title="Home">
+  <div class="hero">
+    <div class="hero-l">
+      <span class="eyebrow">Semantic Trust Plane · the platform</span>
+      <h1>A trust plane for governed metrics, <i>that refuses to guess.</i></h1>
+      <p class="lead" style="margin:0">Every metric an agent reads is pinned to a written policy by a SHA-256 hash. Role, org and field rules are checked per request, stale data abstains, and every answer leaves a chained receipt. The firewall sits on top of it.</p>
+    </div>
+    <div class="model" id="heroModel">
+      <svg id="modelSvg" role="img" aria-labelledby="modelTitle"><title id="modelTitle">Scale model: OKF catalog, Ossie compiler, warehouse and receipt ledger on the trust plane, with the firewall and its parts in front</title></svg>
+      <ol class="legend" id="legend"></ol>
+      <div class="tb-row">
+        <svg id="tblock" width="440" height="46" role="img" aria-label="Title block: DWG STP-01, REV v1, SCALE NTS, STATUS LIVE API" style="max-width:100%;height:auto"></svg>
+        <p class="cap" style="margin:0;max-width:62ch">FIG. 1 — Semantic Trust Plane with the firewall on it, scale model. Generic; not to scale. Rust: the OKF catalog, where policy and attestation decide.</p>
+      </div>
+    </div>
+    <div class="hero-ctl hero-l">
+      <div>
+        <span class="eyebrow" id="probeLbl">Run a governed query on the live plane</span>
+        <div class="chips" role="group" aria-labelledby="probeLbl" id="probeChips"></div>
+      </div>
+      <div class="dialrow" style="align-items:flex-start">
+        <span class="stamp dash" id="homeStamp" aria-live="polite">NO DECISION</span>
+        <div class="readout" id="readout" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+  <div class="under">
+    <div><div class="stat num">10<small>of 10 concepts attested</small></div><p>Each OKF policy pins its Ossie model by SHA-256. <span class="src">ossie_compiler.py:127 · re-run: verify</span></p></div>
+    <div><div class="stat num">9<small>of 9 gate checks</small></div><p>3 accuracy + 6 red-team, re-run in this review. <span class="src">eval_gate.py:61–203</span></p></div>
+    <div><div class="stat num">4<small>possible answers</small></div><p>VERIFIED, DENIED, ABSTAINED or DRIFT_BLOCKED. <span class="src">models.py:7</span></p></div>
+  </div>
+  <div style="margin-top:32px;border-top:1.5px solid var(--line);padding-top:20px">
+    <span class="eyebrow">This server, live</span>
+    <div class="kpis" id="kpis" aria-live="polite"><div class="sk" style="height:56px"></div></div>
+    <p class="note" id="kpiNote" style="margin-top:8px"></p>
+  </div>
+</section>
+
+<!-- HOW -->
+<section class="page wrap" id="p-how" data-title="How it works" hidden>
+  <div style="padding-top:28px;max-width:860px">
+    <h1>One request, six checks, <i>and a receipt either way.</i></h1>
+    <p class="lead">The engine stops at the first check that fails and still writes a receipt. Only a request that clears every check is VERIFIED.</p>
+  </div>
+  <div class="how">
+    <div>
+      <div class="stack-fig"><svg id="stackSvg" role="img" aria-label="Six stacked slabs, one per check; attestation is in focus"></svg></div>
+      <p class="cap">FIG. 2 — Decision ladder as a stack of six checks. Generic; not to scale. Rust: SHA-256 attestation, the fail-closed step.</p>
+      <h3 style="margin-top:20px">Attestation, as the code checks it</h3>
+      <div class="formula">canonical_sha256(ossie model) = SHA-256(file text with CRLF → LF)
+attested  ⇔  canonical_sha256(model) == OKF attestation_sha256
+otherwise DRIFT_BLOCKED</div>
+      <p class="src">okf_loader.py:12–15 · ossie_compiler.py:127 · engine.py:114</p>
+      <h3 style="margin-top:20px">Receipt ledger</h3>
+      <div class="formula">entry_hash = SHA-256(json{index, timestamp_utc, prev_hash, payload},
+                     sort_keys, compact)
+first prev_hash = "GENESIS"
+merkle_root = pairwise SHA-256 over entry hashes (last one doubled)</div>
+      <p class="src">ledger.py:124–135 · ledger.py:158–176 · ledger.py:182–194</p>
+    </div>
+    <div>
+      <h3>POST /v1/query · the decision ladder</h3>
+      <ol class="steps">
+        <li><span class="n">1</span><div><strong>Catalog</strong><p>Unknown concept: ABSTAINED.</p><span class="src">engine.py:66–68, 83</span></div></li>
+        <li class="focus"><span class="n">2</span><div><strong>Authority</strong><p>Role, PII fields, org (RLS) and epistemic label are checked per request. Any failure: DENIED.</p><span class="src">engine.py:92–97 · authority.py</span></div></li>
+        <li><span class="n">3</span><div><strong>SHA-256 attestation</strong><p>The Ossie model must match the hash in its OKF policy. Otherwise: DRIFT_BLOCKED.</p><span class="src">engine.py:114–129</span></div></li>
+        <li><span class="n">4</span><div><strong>RLS compile</strong><p>The org filter is compiled into the SQL. A bypass: DENIED; an unsupported shape: ABSTAINED.</p><span class="src">engine.py:141–159</span></div></li>
+        <li><span class="n">5</span><div><strong>Coverage and freshness</strong><p>No rows, or data older than the policy allows: ABSTAINED.</p><span class="src">engine.py:194–214 · okf/finance/net_revenue.md:17</span></div></li>
+        <li><span class="n">6</span><div><strong>Verified</strong><p>Rows, citation and receipt come back together.</p><span class="src">engine.py:227–243</span></div></li>
+      </ol>
+      <h3 style="margin-top:28px">Other routes</h3>
+      <ol class="steps">
+        <li><span class="n">A</span><div><strong>Ask</strong><p>A plain-English question is resolved to a concept, filters and grouping, then runs the same ladder.</p><span class="src">api.py:357–393 · nl_router.py</span></div></li>
+        <li><span class="n">B</span><div><strong>Compile</strong><p>SQL preview for sqlite, duckdb, postgres, snowflake, bigquery or databricks; nothing runs.</p><span class="src">api.py:280–311 · ossie_compiler.py:166–169</span></div></li>
+        <li><span class="n">C</span><div><strong>Locked gate</strong><p>3 accuracy checks and 6 red-team probes.</p><span class="src">eval_gate.py:61–203</span></div></li>
+        <li><span class="n">D</span><div><strong>Override review</strong><p>A proposal points at a receipt; only a controller, supply-chain director or executive may sign it. Approved policy overrides export as preference pairs.</p><span class="src">overrides.py:47–146</span></div></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- EVIDENCE -->
+<section class="page wrap" id="p-evidence" data-title="Evidence" hidden>
+  <div style="padding-top:28px;max-width:900px">
+    <h1>Every number, <i>with the line it came from.</i></h1>
+    <p class="lead">Read from this repository and re-run in this review: attestations, the locked gate and the test suite. Where the code says less than the text, the row says so.</p>
+  </div>
+  <p style="display:flex;flex-wrap:wrap;gap:16px;margin:20px 0 0">
+    <span class="ev sourced"><i></i>sourced</span><span class="ev worked"><i></i>re-run here</span><span class="ev typed"><i></i>typed in</span><span class="ev conflict"><i></i>conflict</span><span class="ev unknown"><i></i>unknown</span>
+  </p>
+  <div class="scroll" style="margin-top:12px"><table class="stack" id="evTable"><thead><tr><th>Claim</th><th>Value</th><th>Source</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+  <h2 style="margin-top:44px">Open items</h2>
+  <p class="lead">None. Everything found in review is listed below as corrected.</p>
+  <h3 style="margin-top:24px">Corrected</h3>
+  <ul class="steps" style="list-style:none">
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Test dependency</strong><p>pyarrow is now in the dev extras (pyproject.toml), so <code>pip install -e ".[dev]"</code> then <code>pytest</code> collects every test, as CI does.</p></div></li>
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Shared receipt chain</strong><p>The plane’s ledger and the firewall’s audit log now anchor each other’s head. POST /v1/anchors/verify re-checks both chains and every anchor, and reports tampering or gaps (peer_chain.py:65–118).</p></div></li>
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Override rule failures</strong><p>A short rationale or signature meaning now returns 400, an unauthorised reviewer 403 and an unknown proposal 404, each with the reason (api.py:703–734). They used to surface as HTTP 500.</p></div></li>
+    <li><span class="n"><span class="ev sourced"><i></i></span></span><div><strong>Gate coverage</strong><p>The README no longer says every change must pass the gate. The accuracy checks and red-team probes exercise 3 of the 10 concepts (eval_gate.py:48–199); the rest are covered by attestation only.</p></div></li>
+  </ul>
+</section>
+
+<!-- APP -->
+<section class="page wrap" id="p-app" data-title="Studio" hidden>
+  <div style="padding-top:28px;max-width:820px"><h1>Governance studio, <i>live on this server.</i></h1>
+  <p class="lead">Ask a question, run a governed query, compile SQL, run the locked gate or review an override. Every decision is appended to the receipt ledger.</p></div>
+  <div class="app">
+    <aside class="app-side">
+      <div class="tabs tabs5" role="group" aria-label="Route">
+        <button class="btn" type="button" data-tab="ask" aria-pressed="true">Ask</button><button class="btn" type="button" data-tab="query" aria-pressed="false">Query</button><button class="btn" type="button" data-tab="compile" aria-pressed="false">Compile</button><button class="btn" type="button" data-tab="gate" aria-pressed="false">Gate</button><button class="btn" type="button" data-tab="review" aria-pressed="false">Review</button>
+      </div>
+      <form id="askForm" class="editor tabform" data-form="ask">
+        <label for="askQ">Question</label><textarea id="askQ" rows="3">What was Q3 Net Revenue by customer segment?</textarea>
+        <label for="askRole">Role</label><select id="askRole" data-roles="finance_analyst"></select>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn solid" type="submit">Ask</button><span class="hint" id="askHint" aria-live="polite"></span></div>
+      </form>
+      <form id="queryForm" class="editor tabform" data-form="query" hidden>
+        <span class="cap">Cases</span><div class="chips" id="qPresets"></div>
+        <label for="qConcept">Concept</label><select id="qConcept" data-concepts></select>
+        <label for="qRole">Role</label><select id="qRole" data-roles="finance_analyst"></select>
+        <label for="qOrg">Org</label><select id="qOrg"><option>org-us</option><option>org-eu</option></select>
+        <label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="qCross" style="width:18px;height:18px;accent-color:var(--ink)"> Cross-org allowed</label>
+        <label for="qGroup">Group by (comma)</label><input type="text" id="qGroup" value="customer_segment">
+        <label for="qFilters">Filters (key=value, comma)</label><input type="text" id="qFilters" value="fiscal_quarter=Q3-2026">
+        <label for="qFields">Requested fields (comma)</label><input type="text" id="qFields" value="">
+        <label for="qLabel">Claim epistemic label</label><select id="qLabel"><option value="">— none</option><option>measured</option><option>simulated</option></select>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn solid" type="submit">Run query</button><span class="hint" id="qHint" aria-live="polite"></span></div>
+      </form>
+      <form id="compileForm" class="editor tabform" data-form="compile" hidden>
+        <label for="cConcept">Concept</label><select id="cConcept" data-concepts></select>
+        <label for="cDialect">Dialect</label><select id="cDialect"><option>sqlite</option><option selected>duckdb</option><option>postgres</option><option>snowflake</option><option>bigquery</option><option>databricks</option></select>
+        <label for="cRole">Role</label><select id="cRole" data-roles="finance_analyst"></select>
+        <label for="cGroup">Group by (comma)</label><input type="text" id="cGroup" value="customer_segment">
+        <label for="cFilters">Filters (key=value, comma)</label><input type="text" id="cFilters" value="fiscal_quarter=Q3-2026">
+        <button class="btn solid" type="submit">Compile</button>
+      </form>
+      <form id="gateForm" class="editor tabform" data-form="gate" hidden>
+        <p class="note" style="margin:0">Runs the locked accuracy exam and the red-team probes against a fresh in-memory warehouse (eval_gate.py:33).</p>
+        <button class="btn solid" type="submit">Run gate</button>
+      </form>
+      <form id="reviewForm" class="editor tabform" data-form="review" hidden>
+        <p class="note" style="margin:0">Proposes a change against the receipt of your last query or question.</p>
+        <label for="rvKind">Kind</label><select id="rvKind"><option>policy_override</option><option>escalation_action</option></select>
+        <label for="rvSummary">Summary</label><input type="text" id="rvSummary" value="Clarify the 48h quarter-close credit memo rule">
+        <label for="rvRationale">Rationale (10+ characters)</label><textarea id="rvRationale" rows="2">Credit memos posted within 48h of period close belong to the closing quarter.</textarea>
+        <label for="rvRole">Reviewer role</label><select id="rvRole"></select>
+        <label for="rvMeaning">Signature meaning (10+ characters)</label><input type="text" id="rvMeaning" value="Approved by controller after reviewing the receipt.">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn solid" type="submit">Propose</button><span class="hint" id="rvHint" aria-live="polite"></span></div>
+      </form>
+    </aside>
+    <div class="app-main">
+      <div id="view" aria-live="polite" style="display:flex;flex-direction:column;gap:16px;flex:1"></div>
+    </div>
+  </div>
+  <div style="margin-top:28px">
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between"><h2>Receipt ledger</h2><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="mono" id="chainState">—</span><button class="btn" type="button" id="auditRefresh">Refresh</button></div></div>
+    <div id="auditBox" style="margin-top:12px" aria-live="polite"></div>
+    <p class="note">Live from GET /v1/receipts · each entry hashes the one before it (ledger.py:124–135)</p>
+  </div>
+</section>
+
+<!-- DECK -->
+<section class="page wrap" id="p-deck" data-title="Deck" hidden>
+  <div style="padding-top:24px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between">
+    <h1 style="font-size:clamp(28px,2.6vw,38px)">Five slides, <i>arrow keys to move.</i></h1>
+    <span class="cap" id="deckCount" aria-live="polite">1 / 5</span>
+  </div>
+  <div class="deck" id="deck" tabindex="0" aria-label="Slides, use left and right arrow keys" aria-roledescription="carousel">
+    <article class="slide" aria-label="Slide 1 of 5"><span class="eyebrow">Trust plane · 01</span><div class="body"><div><h2>Governed metrics for agents, <i>with receipts.</i></h2><p class="lead">A written policy, a hash-pinned model and a per-request check stand between an agent and the warehouse.</p></div><svg id="deckModel" role="img" aria-label="Scale model, small"></svg></div><div class="foot"><span>Semantic Trust Plane + TrustPlane Firewall</span><span>s2s · v1</span></div></article>
+    <article class="slide" aria-label="Slide 2 of 5"><span class="eyebrow">How · 02</span><div class="body"><div><h2>Six checks, <i>first failure decides.</i></h2><p class="lead">Catalog, authority, attestation, RLS compile, coverage and freshness. Each outcome is receipted.</p><p class="src">engine.py:66–243</p></div><svg id="deckStack" role="img" aria-label="Six check stack"></svg></div><div class="foot"><span>models.py:7</span><span>2 / 5</span></div></article>
+    <article class="slide" aria-label="Slide 3 of 5"><span class="eyebrow">Evidence · 03</span><div class="body"><div><h2>Every concept attested, <i>every gate check green.</i></h2><p class="src">re-run here · verify, eval, pytest</p></div><div>
+      <div class="hrow"><span>Attested</span><span class="t"><i style="width:100%"></i></span><span class="vv">10 / 10</span></div>
+      <div class="hrow"><span>Accuracy</span><span class="t"><i style="width:100%"></i></span><span class="vv">3 / 3</span></div>
+      <div class="hrow"><span>Red-team</span><span class="t"><i style="width:100%"></i></span><span class="vv">6 / 6</span></div>
+      <div class="hrow"><span>Gate coverage</span><span class="t"><i class="dot" style="width:30%"></i></span><span class="vv">3 / 10</span></div>
+      <p class="note">Dotted: concepts the gate exercises (eval_gate.py:48–199).</p></div></div><div class="foot"><span>Solid: re-run · dotted: coverage gap</span><span>3 / 5</span></div></article>
+    <article class="slide" aria-label="Slide 4 of 5"><span class="eyebrow">Outcomes · 04</span><div class="body"><div><h2>The plane answers in four words, <i>or not at all.</i></h2><p class="lead">Unknown, stale or out-of-policy requests get a reason and a next step, never a guess.</p><p class="src">models.py:7 · engine.py</p></div><div class="mono" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+      <div class="err" style="padding:14px"><b>VERIFIED</b><br><span class="note">attested, in policy, fresh</span></div><div class="err" style="padding:14px"><b>DENIED</b><br><span class="note">role, org, field or label</span></div><div class="err" style="padding:14px"><b>ABSTAINED</b><br><span class="note">unknown, empty or stale</span></div><div class="err" style="padding:14px"><b>DRIFT_BLOCKED</b><br><span class="note">model hash changed</span></div></div></div><div class="foot"><span>semantic-trust-plane</span><span>4 / 5</span></div></article>
+    <article class="slide" aria-label="Slide 5 of 5"><span class="eyebrow">Limits · 05</span><div class="body"><div><h2>What the receipts don’t cover <i>yet.</i></h2><ul style="margin:12px 0 0;padding-left:18px;color:var(--muted)"><li>The gate exercises 3 of 10 concepts.</li><li>Query latency is not yet measured.</li></ul></div><svg id="deckGhost" role="img" aria-label="Ghost part: query latency, not measured"></svg></div><div class="foot"><span>eval_gate.py · ledger.py</span><span>5 / 5</span></div></article>
+  </div>
+  <div class="deck-ctl"><button class="btn" id="prevS">← Previous</button><button class="btn" id="nextS">Next →</button></div>
+</section>
+
+<!-- TEST -->
+<section class="page wrap" id="p-test" data-title="Test" hidden>
+  <div style="padding-top:28px;max-width:860px"><h1>Five tasks, <i>about five minutes.</i></h1><p class="lead">Do each task, then mark it. Marks stay in this browser only.</p></div>
+  <form id="testForm">
+  <ol class="tasks" id="tasks"></ol>
+  <div class="formrow"><label for="testNotes">Anything confusing?</label><textarea id="testNotes" rows="3"></textarea>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn solid" type="submit">Submit results</button><span class="note">nothing sent · no endpoint for results</span></div>
+  <div id="testOk" class="ok" hidden role="status"></div></div>
+  </form>
+</section>
+
+<!-- 404 -->
+<section class="page wrap" id="p-404" data-title="Not found" hidden>
+  <div class="nf">
+    <div><span class="eyebrow">404</span><h1 style="margin-top:8px">No drawing at this address, <i>yet.</i></h1><p class="lead">The page you asked for is not in this set. <a href="#home">Back to the model</a>.</p></div>
+    <svg id="ghost404" role="img" aria-label="Ghost part: page not drawn"></svg>
+  </div>
+</section>
+</main>
+
+<script src="/static/app.js" defer></script>
+</body>
+</html>
