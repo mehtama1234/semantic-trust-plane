@@ -1,4 +1,4 @@
-# Semantic Trust Plane (`v4.0.0`)
+# Semantic Trust Plane (`v5.0.0`)
 
 [![CI](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/ci.yml/badge.svg)](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/ci.yml)
 [![Drift Sentinel](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/drift-sentinel.yml/badge.svg)](https://github.com/mehtama1234/semantic-trust-plane/actions/workflows/drift-sentinel.yml)
@@ -7,7 +7,13 @@
 
 **[Live Interactive Showcase](https://mehtama1234.github.io/semantic-trust-plane/)** · **[21-Repo / 30-Concept Proof Report](https://mehtama1234.github.io/semantic-trust-plane/workspace-audit.html)** · **[AI Platform Mesh (Hop 6)](https://github.com/mehtama1234/ai-platform-mesh)**
 
-**Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane (`v4.0.0`)** — uniting **Open Knowledge Format (OKF)** ("The Why"), **Apache Ossie** ("The How"), **Fail-Closed SHA-256 Attestation**, **Governed Multi-Turn Agent Session Runtime** (`agent_runtime.py`, `/v1/sessions/*`, `trustplane session`, `/v1/mesh/sessions/*`), **21-Repo / 30-Concept Universal Knowledge Federation** (`federated_knowledge.py`, `GET /v1/knowledge/federated-query`, 4 centralized research/knowledge fixture packs), **Autonomous Cross-Repo Drift Sentinel** (`trustplane sentinel`, `/v1/sentinel/*`, `<SentinelStatusPanel />`, `<SessionBoundaryInspector />`), **Live 21-Repo / 30-Concept Governance Observatory (`GET /v1/workspace/observatory`)**, **Multi-Warehouse SQL Dialects** (BigQuery, Snowflake, real Postgres 17 `NOBYPASSRLS` + `SET LOCAL app.org_id` RLS, DuckDB Parquet, SQLite, Databricks), **Governed Natural-Language Routing (`POST /v1/ask`)**, **Merkle-Root Audit Vault**, **HITL E-Signatures + DPO Export**, **MCP Server**, **Meridian-Style Locked-Exam + 6/6 Red-Team CI Gate**, and **PyPI / CycloneDX 1.5 SBOM Release Hardening**.
+**Cryptographically Verifiable Enterprise Knowledge & Semantic Control Plane (`v5.0.0`)** — uniting **Open Knowledge Format (OKF)** ("The Why"), **Apache Ossie** ("The How"), **Fail-Closed SHA-256 Attestation**, **Inter-Org Zero-Leakage Verifiable Claim Exchange (`OKF-Exchange v1`)** (`proof_exchange.py`, `/v1/exchange/*`, `trustplane exchange`), **Cryptographically Attenuated Multi-Agent Delegation (`DelegationToken`)** (`delegation.py`, `/v1/delegation/*`, Hop 1 + Hop 6 enforcement), **Governed Multi-Turn Agent Session Runtime** (`agent_runtime.py`, `/v1/sessions/*`, `trustplane session`, `/v1/mesh/sessions/*`), **21-Repo / 30-Concept Universal Knowledge Federation** (`federated_knowledge.py`, `GET /v1/knowledge/federated-query`, 4 centralized research/knowledge fixture packs), **Autonomous Cross-Repo Drift Sentinel** (`trustplane sentinel`, `/v1/sentinel/*`, `<SentinelStatusPanel />`, `<SessionBoundaryInspector />`), **Live 21-Repo / 30-Concept Governance Observatory (`GET /v1/workspace/observatory`)**, **Multi-Warehouse SQL Dialects** (BigQuery, Snowflake, real Postgres 17 `NOBYPASSRLS` + `SET LOCAL app.org_id` RLS, DuckDB Parquet, SQLite, Databricks), **Governed Natural-Language Routing (`POST /v1/ask`)**, **Merkle-Root Audit Vault**, **HITL E-Signatures + DPO Export**, **MCP Server**, **Meridian-Style Locked-Exam + 6/6 Red-Team CI Gate**, and **PyPI / CycloneDX 1.5 SBOM Release Hardening**.
+
+## Phase 5 Highlights (`v5.0.0`)
+
+- **Inter-Org Zero-Leakage Verifiable Claim Exchange (`OKF-Exchange v1`, `src/semantic_trust_plane/proof_exchange.py`, `/v1/exchange/*`, `trustplane exchange`)**: `ClaimIssuer` emits signed `VerifiableClaimPacket` artifacts carrying an Ed25519 + Cosign DSSE in-toto v1 envelope, binary SHA-256 Merkle inclusion proof, `okf_sha256`, `ossie_sha256`, `epistemic_class`, and selectively disclosed aggregate/threshold assertions with zero raw tenant rows or PII ever serialized. `ClaimVerifier` verifies packets completely offline against a pinned issuer Ed25519 public key, expected `okf_sha256`, TTL/expiry, Claim Revocation List (`ClaimRevocationList`), and fail-closed epistemic guard (blocking `simulated`/`synthetic` presented as `measured`), with bilateral counter-signature chaining into both orgs' Merkle receipt vaults.
+- **Cryptographically Attenuated Multi-Agent Delegation (`src/semantic_trust_plane/delegation.py`, `/v1/delegation/*`, `agent_runtime.py`)**: Ed25519-chained `DelegationToken` capabilities enforce strict monotone attenuation across `allowed_concepts`, `org_id`, `execution_boundary` (`read_only` < `read_and_propose_escalation` < `hitl_signed_action`), `max_calls`, `max_depth`, and `expires_at` (plus role non-escalation). Any widening, escalation, expiry, broken hash chain, or revoked ancestor is blocked fail-closed, appended to the Merkle receipt vault, and recorded as an OTel span across `GovernedAgentSession`, `trustplane-firewall` (Hop 1), and `ai-platform-mesh` (`/v1/mesh/delegate`).
+- **B2B Claim & Multi-Agent Delegation Control Room UI (`<DelegationChainGraph />`, `<VerifiableClaimCard />`, Governance Studio Tab 4)**: Visualizes attenuated agent chains, blocked escalation indicators, offline Ed25519 + Merkle verification status, and bilateral counter-signature badges.
 
 ## Phase 4 Highlights (`v4.0.0`)
 
@@ -77,8 +83,10 @@ python -m semantic_trust_plane.cli diff baseline.yaml candidate.yaml
 # Audit every OKF-enabled repo in a multi-repo workspace (21 repos / 30 concepts) + HTML proof report
 python -m semantic_trust_plane.cli audit-workspace --root .. --html-out docs/workspace-audit.html
 
-# Multi-turn governed agent sessions & federated knowledge queries
+# Multi-turn governed agent sessions, federated knowledge queries & OKF-Exchange v1
 python -m semantic_trust_plane.cli session start --user alice --role finance_analyst --org org-us
+python -m semantic_trust_plane.cli exchange issue --concept concept.net_revenue --audience-org org-eu --assert net_revenue:>=:4000000 --out claim.json
+python -m semantic_trust_plane.cli exchange verify --packet claim.json --issuer-pubkey-b64 <PINNED_PUBKEY_B64> --require-measured
 
 # Launch JSON-RPC 2.0 MCP server (stdio) or Interactive Governance Studio (:8090)
 python -m semantic_trust_plane.cli mcp
@@ -87,5 +95,5 @@ python -m semantic_trust_plane.cli serve
 
 ## HTTP & MCP Surface
 
-- **HTTP Control Plane (`api.py`)**: `GET /health`, `GET /v1/concepts`, `GET /v1/verify`, `GET /v1/workspace/observatory`, `GET /v1/sentinel/status`, `POST /v1/sentinel/scan`, `GET /v1/sentinel/bundle`, `GET /v1/sentinel/incidents`, `GET /v1/sentinel/incidents/{incident_id}`, `GET /v1/knowledge/federated-query`, `/v1/sessions/*`, `GET /v1/graph`, `POST /v1/compile`, `POST /v1/query`, `POST /v1/ask`, `GET /v1/receipts`, `GET /v1/receipts/bundle`, `POST /v1/provenance/verify`, `GET /v1/warehouses/status`, `POST /v1/federated/query`, `GET /v1/eval`, `GET /v1/preflight`, `GET/POST /v1/proposals`, `POST /v1/proposals/{id}/review`, `GET /v1/proposals/export-dpo`, and Live Governance Studio at `/`.
+- **HTTP Control Plane (`api.py`)**: `GET /health`, `GET /v1/concepts`, `GET /v1/verify`, `GET /v1/workspace/observatory`, `GET /v1/sentinel/status`, `POST /v1/sentinel/scan`, `GET /v1/sentinel/bundle`, `GET /v1/sentinel/incidents`, `GET /v1/sentinel/incidents/{incident_id}`, `GET /v1/knowledge/federated-query`, `/v1/sessions/*`, `POST /v1/exchange/{issue,verify,countersign,revoke}`, `POST /v1/delegation/{issue,attenuate,verify,revoke}`, `GET /v1/graph`, `POST /v1/compile`, `POST /v1/query`, `POST /v1/ask`, `GET /v1/receipts`, `GET /v1/receipts/bundle`, `POST /v1/provenance/verify`, `GET /v1/warehouses/status`, `POST /v1/federated/query`, `GET /v1/eval`, `GET /v1/preflight`, `GET/POST /v1/proposals`, `POST /v1/proposals/{id}/review`, `GET /v1/proposals/export-dpo`, and Live Governance Studio at `/`.
 - **MCP Tool Server (`mcp_server.py`)**: `list_okf_concepts`, `verify_attestations`, `query_attested_metric`, `submit_hitl_proposal`, and `get_receipt_chain`.

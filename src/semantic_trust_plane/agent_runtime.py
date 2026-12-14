@@ -9,14 +9,20 @@ import secrets
 import sqlite3
 import threading
 import uuid
-from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 from .authority import check_authority_and_boundaries
 from .crypto_provenance import Ed25519KeyPair, canonical_json_bytes, sha256_hex
+from .delegation import (
+    DelegationManager,
+    DelegationToken,
+    DelegationVerificationResult,
+    decode_delegation_chain,
+)
 from .engine import SemanticTrustEngine
 from .ledger import ReceiptLedger
 from .models import DecisionStatus, Principal, QueryDecision, QueryRequest
@@ -452,6 +458,8 @@ class GovernedAgentSession:
     concepts_accessed: list[str] = field(default_factory=list)
     okf_sha256s: list[str] = field(default_factory=list)
     ossie_sha256s: list[str] = field(default_factory=list)
+    delegation_chain: list[dict[str, Any]] = field(default_factory=list)
+    delegation_token_id: str | None = None
     created_utc: str = field(default_factory=_utc_now_iso)
     updated_utc: str = field(default_factory=_utc_now_iso)
 
@@ -497,6 +505,8 @@ class GovernedAgentSession:
             "concepts_accessed": list(self.concepts_accessed),
             "okf_sha256s": list(self.okf_sha256s),
             "ossie_sha256s": list(self.ossie_sha256s),
+            "delegation_token_id": self.delegation_token_id,
+            "delegation_chain": copy.deepcopy(self.delegation_chain),
             "merkle_root": self.merkle_root,
             "created_utc": self.created_utc,
             "updated_utc": self.updated_utc,
@@ -643,6 +653,7 @@ class SessionRuntimeManager:
         sqlite_path: Path | None = None,
         authority_resolver: Callable[[str, Principal], Principal | None] | None = None,
         federated_knowledge: Any | None = None,
+        delegation_manager: DelegationManager | None = None,
     ) -> None:
         if engine is None:
             resolved_root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
@@ -661,6 +672,11 @@ class SessionRuntimeManager:
         self.signer = signer if signer is not None else Ed25519KeyPair.generate(key_id="stp-session-runtime")
         self.authority_resolver = authority_resolver
         self.federated_knowledge = federated_knowledge
+        self.delegation_manager = (
+            delegation_manager
+            if delegation_manager is not None
+            else DelegationManager(ledger=effective_ledger, telemetry=engine.telemetry)
+        )
         self._sqlite_path = sqlite_path
         self._lock = threading.RLock()
         self._sessions: dict[str, GovernedAgentSession] = {}
@@ -703,6 +719,8 @@ class SessionRuntimeManager:
                 concepts_accessed_json TEXT NOT NULL,
                 okf_sha256s_json TEXT NOT NULL,
                 ossie_sha256s_json TEXT NOT NULL,
+                delegation_token_id TEXT,
+                delegation_chain_json TEXT,
                 created_utc TEXT NOT NULL,
                 updated_utc TEXT NOT NULL
             );
@@ -752,6 +770,13 @@ class SessionRuntimeManager:
             );
             """
         )
+        existing_cols = {
+            str(r[1]) for r in self._conn.execute("PRAGMA table_info(sessions)").fetchall()
+        }
+        if "delegation_token_id" not in existing_cols:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN delegation_token_id TEXT")
+        if "delegation_chain_json" not in existing_cols:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN delegation_chain_json TEXT")
         self._conn.commit()
 
     def _load_from_sqlite(self) -> None:
@@ -769,7 +794,7 @@ class SessionRuntimeManager:
                    revocation_details_json, last_authority_status, last_authority_checks_json,
                    attention_budget_json, proposal_seq, suppressed_dedupe_keys_json,
                    concepts_accessed_json, okf_sha256s_json, ossie_sha256s_json,
-                   created_utc, updated_utc
+                   created_utc, updated_utc, delegation_token_id, delegation_chain_json
             FROM sessions
             ORDER BY created_utc ASC
             """
@@ -836,6 +861,8 @@ class SessionRuntimeManager:
                 concepts_accessed=list(json.loads(str(row[14]))),
                 okf_sha256s=list(json.loads(str(row[15]))),
                 ossie_sha256s=list(json.loads(str(row[16]))),
+                delegation_token_id=str(row[19]) if row[19] is not None else None,
+                delegation_chain=list(json.loads(str(row[20]))) if row[20] else [],
                 created_utc=str(row[17]),
                 updated_utc=str(row[18]),
             )
@@ -853,8 +880,9 @@ class SessionRuntimeManager:
                 revocation_details_json, last_authority_status, last_authority_checks_json,
                 attention_budget_json, proposal_seq, suppressed_dedupe_keys_json,
                 concepts_accessed_json, okf_sha256s_json, ossie_sha256s_json,
+                delegation_token_id, delegation_chain_json,
                 created_utc, updated_utc
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(session_id) DO UPDATE SET
                 traceparent = excluded.traceparent,
                 traceparent_normalized = excluded.traceparent_normalized,
@@ -871,6 +899,8 @@ class SessionRuntimeManager:
                 concepts_accessed_json = excluded.concepts_accessed_json,
                 okf_sha256s_json = excluded.okf_sha256s_json,
                 ossie_sha256s_json = excluded.ossie_sha256s_json,
+                delegation_token_id = excluded.delegation_token_id,
+                delegation_chain_json = excluded.delegation_chain_json,
                 updated_utc = excluded.updated_utc
             """,
             (
@@ -891,6 +921,8 @@ class SessionRuntimeManager:
                 json.dumps(session.concepts_accessed),
                 json.dumps(session.okf_sha256s),
                 json.dumps(session.ossie_sha256s),
+                session.delegation_token_id,
+                json.dumps(session.delegation_chain, sort_keys=True),
                 session.created_utc,
                 session.updated_utc,
             ),
@@ -1135,6 +1167,7 @@ class SessionRuntimeManager:
         preferences: dict[str, Any] | None = None,
         traceparent: str | None = None,
         session_id: str | None = None,
+        delegation_chain: Sequence[DelegationToken | dict[str, Any]] | list[dict[str, Any]] | str | None = None,
     ) -> GovernedAgentSession:
         if principal is None:
             if not user_id or not role or not org_id:
@@ -1148,6 +1181,20 @@ class SessionRuntimeManager:
             )
 
         norm_tp, tp_normalized = normalize_traceparent(traceparent)
+        bound_chain: list[dict[str, Any]] = []
+        bound_token_id: str | None = None
+        if delegation_chain is not None:
+            del_res = self.delegation_manager.verify_chain(
+                delegation_chain,
+                org_id=principal.org_id,
+                consume_call=False,
+                traceparent=norm_tp,
+            )
+            if not del_res.valid:
+                raise PermissionError(f"DELEGATION_DENIED: {del_res.reason}")
+            bound_chain = [t.to_dict() for t in decode_delegation_chain(delegation_chain)]
+            bound_token_id = del_res.token_id
+
         budget = AttentionBudget(
             max_proposals_per_session=int(attention_budget_max),
             max_proposals_per_turn=int(max_proposals_per_turn),
@@ -1204,6 +1251,8 @@ class SessionRuntimeManager:
                 initial_principal=principal,
                 planes=planes,
                 attention_budget=budget,
+                delegation_chain=bound_chain,
+                delegation_token_id=bound_token_id,
                 created_utc=now,
                 updated_utc=now,
             )
@@ -1233,6 +1282,7 @@ class SessionRuntimeManager:
                     "purpose": principal.purpose,
                     "allow_cross_org": principal.allow_cross_org,
                     "revoked": session.revoked,
+                    "delegation_token_id": bound_token_id,
                 },
                 also_append_ledger=True,
             )
@@ -1589,6 +1639,8 @@ class SessionRuntimeManager:
         requested_epistemic_label: str | None = None,
         proactive_signals: list[dict[str, Any]] | None = None,
         traceparent: str | None = None,
+        delegation_chain: Sequence[DelegationToken | dict[str, Any]] | list[dict[str, Any]] | str | None = None,
+        required_boundary: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             session = self._require_session(session_id)
@@ -1743,6 +1795,225 @@ class SessionRuntimeManager:
                     requested_epistemic_label=eff_ep_label,
                 )
 
+            eff_chain: Any = (
+                delegation_chain
+                if delegation_chain is not None
+                else (session.delegation_chain if session.delegation_chain else None)
+            )
+            del_res: DelegationVerificationResult | None = None
+            if eff_chain is not None:
+                decoded_chain: list[DelegationToken] = []
+                decode_err: str | None = None
+                try:
+                    decoded_chain = decode_delegation_chain(eff_chain)
+                except Exception as exc:
+                    decoded_chain = []
+                    decode_err = str(exc)
+
+                if delegation_chain is not None and session.delegation_chain:
+                    bound_hashes = [str(t["token_hash"]) for t in session.delegation_chain]
+                    supplied_prefix_hashes = [t.token_hash for t in decoded_chain[: len(bound_hashes)]]
+                    if (
+                        decode_err is not None
+                        or len(decoded_chain) < len(bound_hashes)
+                        or supplied_prefix_hashes != bound_hashes
+                    ):
+                        leaf_tid = (
+                            decoded_chain[-1].token_id
+                            if decoded_chain
+                            else (session.delegation_token_id or "")
+                        )
+                        root_tid = (
+                            decoded_chain[0].root_token_id
+                            if decoded_chain
+                            else str(session.delegation_chain[0].get("root_token_id", ""))
+                        )
+                        leaf_depth = (
+                            decoded_chain[-1].depth
+                            if decoded_chain
+                            else max(0, len(bound_hashes) - 1)
+                        )
+                        leaf_parent = decoded_chain[-1].parent_token_id if decoded_chain else None
+                        del_res = DelegationVerificationResult(
+                            valid=False,
+                            status="DENIED",
+                            violation_code="BROKEN_CHAIN",
+                            reason=(
+                                "Supplied delegation_chain does not strictly extend the session-bound "
+                                "delegation_chain."
+                            ),
+                            token_id=leaf_tid,
+                            root_token_id=root_tid,
+                            depth=leaf_depth,
+                            remaining_calls=0,
+                            checks=["session_chain_binding:DENY(BROKEN_CHAIN)"],
+                        )
+                        self.delegation_manager.telemetry.record_delegation_event(
+                            event="verify",
+                            status="DENIED",
+                            token_id=leaf_tid,
+                            parent_token_id=leaf_parent,
+                            org_id=effective_p.org_id,
+                            depth=leaf_depth,
+                            violation_code="BROKEN_CHAIN",
+                            traceparent=turn_tp,
+                        )
+
+                if del_res is None and decoded_chain:
+                    leaf = decoded_chain[-1]
+                    if effective_p.role != leaf.role:
+                        del_res = DelegationVerificationResult(
+                            valid=False,
+                            status="DENIED",
+                            violation_code="ROLE_ESCALATION_BLOCKED",
+                            reason=(
+                                f"Principal role '{effective_p.role}' does not match delegated leaf role "
+                                f"'{leaf.role}'."
+                            ),
+                            token_id=leaf.token_id,
+                            root_token_id=leaf.root_token_id,
+                            depth=leaf.depth,
+                            remaining_calls=max(0, leaf.max_calls - self.delegation_manager.get_usage(leaf.token_id)),
+                            checks=[f"role_pin:DENY(principal={effective_p.role}, token={leaf.role})"],
+                        )
+                        self.delegation_manager.telemetry.record_delegation_event(
+                            event="verify",
+                            status="DENIED",
+                            token_id=leaf.token_id,
+                            parent_token_id=leaf.parent_token_id,
+                            org_id=effective_p.org_id,
+                            depth=leaf.depth,
+                            violation_code="ROLE_ESCALATION_BLOCKED",
+                            traceparent=turn_tp,
+                        )
+                    elif "org_id" in req.filters and req.filters["org_id"] != leaf.org_id:
+                        del_res = DelegationVerificationResult(
+                            valid=False,
+                            status="DENIED",
+                            violation_code="ORG_SWITCH_BLOCKED",
+                            reason=(
+                                f"Requested filter org_id '{req.filters['org_id']}' does not match delegated "
+                                f"leaf org_id '{leaf.org_id}'."
+                            ),
+                            token_id=leaf.token_id,
+                            root_token_id=leaf.root_token_id,
+                            depth=leaf.depth,
+                            remaining_calls=max(0, leaf.max_calls - self.delegation_manager.get_usage(leaf.token_id)),
+                            checks=[f"org_filter_pin:DENY(filter={req.filters['org_id']}, token={leaf.org_id})"],
+                        )
+                        self.delegation_manager.telemetry.record_delegation_event(
+                            event="verify",
+                            status="DENIED",
+                            token_id=leaf.token_id,
+                            parent_token_id=leaf.parent_token_id,
+                            org_id=effective_p.org_id,
+                            depth=leaf.depth,
+                            violation_code="ORG_SWITCH_BLOCKED",
+                            traceparent=turn_tp,
+                        )
+                    elif effective_p.allow_cross_org and effective_p.org_id != leaf.org_id:
+                        del_res = DelegationVerificationResult(
+                            valid=False,
+                            status="DENIED",
+                            violation_code="ORG_SWITCH_BLOCKED",
+                            reason=(
+                                f"Cross-org principal '{effective_p.org_id}' cannot bypass delegated leaf "
+                                f"org_id '{leaf.org_id}'."
+                            ),
+                            token_id=leaf.token_id,
+                            root_token_id=leaf.root_token_id,
+                            depth=leaf.depth,
+                            remaining_calls=max(0, leaf.max_calls - self.delegation_manager.get_usage(leaf.token_id)),
+                            checks=[f"cross_org_pin:DENY(principal={effective_p.org_id}, token={leaf.org_id})"],
+                        )
+                        self.delegation_manager.telemetry.record_delegation_event(
+                            event="verify",
+                            status="DENIED",
+                            token_id=leaf.token_id,
+                            parent_token_id=leaf.parent_token_id,
+                            org_id=effective_p.org_id,
+                            depth=leaf.depth,
+                            violation_code="ORG_SWITCH_BLOCKED",
+                            traceparent=turn_tp,
+                        )
+
+                if del_res is None:
+                    del_res = self.delegation_manager.verify_chain(
+                        eff_chain,
+                        concept_id=req.concept_id,
+                        org_id=effective_p.org_id,
+                        required_boundary=required_boundary,
+                        consume_call=True,
+                        traceparent=turn_tp,
+                    )
+
+                if not del_res.valid:
+                    session.last_authority_status = "DENIED"
+                    session.last_authority_checks = [
+                        f"delegation:DENY({del_res.violation_code}:{del_res.reason})"
+                    ]
+                    session.planes["team_work_state"].data["last_status"] = "DENIED"
+                    session.planes["team_work_state"].data["route_generation"] = (
+                        int(session.planes["team_work_state"].data.get("route_generation", 0)) + 1
+                    )
+                    session.planes["team_work_state"].updated_utc = _utc_now_iso()
+
+                    receipt, ledger_idx, ledger_hash = self._append_session_receipt(
+                        session,
+                        event="session_turn_denied_delegation",
+                        turn_index=turn_index,
+                        authority_status="DENIED",
+                        traceparent=turn_tp,
+                        traceparent_normalized=tp_norm,
+                        utterance=question,
+                        payload={
+                            "authority_recheck": "DENIED_DELEGATION",
+                            "concept_id": req.concept_id,
+                            "violation_code": del_res.violation_code,
+                            "reason": del_res.reason,
+                            "delegation_token_id": del_res.token_id,
+                            "role": effective_p.role,
+                            "org_id": effective_p.org_id,
+                        },
+                        also_append_ledger=True,
+                    )
+                    denied_decision = {
+                        "status": "DENIED",
+                        "concept_id": req.concept_id,
+                        "summary": f"Delegation denied ({del_res.violation_code}): {del_res.reason}",
+                        "rows": [],
+                        "compiled_sql": None,
+                        "okf_sha256": None,
+                        "ossie_sha256": None,
+                        "attestation_verified": False,
+                        "policy_checks": list(session.last_authority_checks),
+                        "citation": None,
+                        "receipt_hash": ledger_hash or receipt["entry_hash"],
+                        "receipt_index": ledger_idx if ledger_idx is not None else -1,
+                        "abstention_or_denial_reason": del_res.reason,
+                        "recommended_next_step": "Obtain a valid, non-expired, attenuated DelegationToken within scope.",
+                    }
+                    self._persist_session(session)
+                    return {
+                        "session_id": session.session_id,
+                        "turn_index": turn_index,
+                        "traceparent": turn_tp,
+                        "traceparent_normalized": tp_norm,
+                        "authority_recheck": "DENIED_DELEGATION",
+                        "principal": asdict(effective_p),
+                        "decision": denied_decision,
+                        "delegation_verification": del_res.to_dict(),
+                        "surfaced_proposals": [],
+                        "suppressed_proposals": [],
+                        "attention_budget": session.attention_budget.to_dict(),
+                        "plane_digests": session.plane_digests(),
+                        "receipt_hash": receipt["entry_hash"],
+                        "ledger_receipt_hash": ledger_hash,
+                    }
+
+                if req.principal.allow_cross_org:
+                    req = replace(req, principal=replace(req.principal, allow_cross_org=False))
+
             decision: QueryDecision = self.engine.execute(req)
             session.last_authority_status = decision.status
             session.last_authority_checks = list(decision.policy_checks)
@@ -1818,6 +2089,19 @@ class SessionRuntimeManager:
             ]
 
             authority_recheck = decision.status
+            receipt_payload: dict[str, Any] = {
+                "authority_recheck": authority_recheck,
+                "concept_id": decision.concept_id,
+                "role": effective_p.role,
+                "org_id": effective_p.org_id,
+                "ledger_receipt_hash": decision.receipt_hash,
+                "ledger_receipt_index": decision.receipt_index,
+                "row_count": len(decision.rows),
+                "surfaced_proposal_count": len(surfaced_proposals),
+            }
+            if del_res is not None:
+                receipt_payload["delegation_token_id"] = del_res.token_id
+
             receipt, _, _ = self._append_session_receipt(
                 session,
                 event="session_turn_executed",
@@ -1828,21 +2112,12 @@ class SessionRuntimeManager:
                 okf_sha256=decision.okf_sha256,
                 ossie_sha256=decision.ossie_sha256,
                 utterance=question,
-                payload={
-                    "authority_recheck": authority_recheck,
-                    "concept_id": decision.concept_id,
-                    "role": effective_p.role,
-                    "org_id": effective_p.org_id,
-                    "ledger_receipt_hash": decision.receipt_hash,
-                    "ledger_receipt_index": decision.receipt_index,
-                    "row_count": len(decision.rows),
-                    "surfaced_proposal_count": len(surfaced_proposals),
-                },
+                payload=receipt_payload,
                 also_append_ledger=False,  # SemanticTrustEngine.execute() already appended to self.ledger
             )
             self._persist_session(session)
 
-            return {
+            turn_result: dict[str, Any] = {
                 "session_id": session.session_id,
                 "turn_index": turn_index,
                 "traceparent": turn_tp,
@@ -1857,6 +2132,9 @@ class SessionRuntimeManager:
                 "receipt_hash": receipt["entry_hash"],
                 "ledger_receipt_hash": decision.receipt_hash,
             }
+            if del_res is not None:
+                turn_result["delegation_verification"] = del_res.to_dict()
+            return turn_result
 
     def propose_proactive(
         self,

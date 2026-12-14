@@ -27,6 +27,12 @@ from .observatory import collect_workspace_observatory
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import load_ossie_model
 from .preflight import run_production_preflight
+from .proof_exchange import (
+    EXCHANGE_CRL_SCHEMA,
+    ClaimIssuer,
+    ClaimRevocationList,
+    ClaimVerifier,
+)
 from .self_healing import SelfHealingOrchestrator
 from .sentinel import DriftSentinel
 from .universal_adapters import export_adapter, import_adapter
@@ -44,6 +50,123 @@ def _resolve_cli_dbs(repo_root: Path, state_db: Path | None, receipt_db: Path | 
     resolved_state = state_db or (Path(env_state) if env_state else Path(tempfile.gettempdir()) / f"stp_cli_actions_{repo_tag}.db")
     resolved_receipt = receipt_db or (Path(env_receipt) if env_receipt else resolved_state.with_suffix(".ledger.db"))
     return resolved_state, resolved_receipt
+
+
+def _parse_exchange_scalar(raw: str) -> float | int | str | bool:
+    s = raw.strip()
+    low = s.lower()
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    try:
+        if "." not in s and "e" not in low:
+            return int(s)
+    except ValueError:
+        pass
+    try:
+        return float(s)
+    except ValueError:
+        return s
+
+
+def _parse_exchange_assertion(raw: str) -> dict[str, object]:
+    s = raw.strip()
+    if s.startswith("{"):
+        parsed = json.loads(s)
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON assertion must be an object.")
+        return parsed
+    parts = s.split(":", 2)
+    if len(parts) != 3:
+        raise ValueError(f"Assertion '{raw}' must be JSON or 'metric:op:threshold'.")
+    metric, op, threshold_raw = parts
+    return {
+        "metric": metric.strip(),
+        "op": op.strip(),
+        "threshold": _parse_exchange_scalar(threshold_raw),
+    }
+
+
+def _resolve_pinned_pubkey(
+    *,
+    pubkey_b64: str | None,
+    pubkey_file: Path | None,
+    allow_unpinned: bool,
+    packet_dict: dict[str, object],
+) -> str | None:
+    if pubkey_b64 is not None and pubkey_b64.strip():
+        return pubkey_b64.strip()
+    if pubkey_file is not None:
+        raw = pubkey_file.read_text(encoding="utf-8").strip()
+        if raw.startswith("{"):
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                val = parsed.get("issuer_public_key_b64") or parsed.get("public_key_b64") or ""
+                if str(val).strip():
+                    return str(val).strip()
+        if raw:
+            return raw
+    if allow_unpinned:
+        return str(packet_dict.get("issuer_public_key_b64", ""))
+    return None
+
+
+def _is_sqlite_file(path: Path) -> bool:
+    try:
+        with path.open("rb") as f:
+            return f.read(15) == b"SQLite format 3"
+    except OSError:
+        return False
+
+
+def _populate_crl_from_json(crl: ClaimRevocationList, data: object) -> None:
+    if isinstance(data, dict):
+        revs = data.get("revocations")
+        if isinstance(revs, list):
+            for item in revs:
+                if isinstance(item, dict):
+                    kind = str(item.get("kind", "claim"))
+                    target_id = str(item.get("target_id") or item.get("claim_id") or item.get("key_id") or "").strip()
+                    reason = str(item.get("reason", "revoked_by_issuer"))
+                    revoked_by = str(item.get("revoked_by", "cli"))
+                    issuer_org_id = str(item.get("issuer_org_id", ""))
+                    if target_id:
+                        if kind == "key" or item.get("key_id") and not item.get("claim_id"):
+                            crl.revoke_key(target_id, reason=reason, revoked_by=revoked_by, issuer_org_id=issuer_org_id)
+                        else:
+                            crl.revoke_claim(target_id, reason=reason, revoked_by=revoked_by, issuer_org_id=issuer_org_id)
+                elif isinstance(item, str) and item.strip():
+                    crl.revoke_claim(item.strip())
+        for cid in data.get("claim_ids", []) if isinstance(data.get("claim_ids"), list) else []:
+            if str(cid).strip():
+                crl.revoke_claim(str(cid).strip())
+        for kid in data.get("key_ids", []) if isinstance(data.get("key_ids"), list) else []:
+            if str(kid).strip():
+                crl.revoke_key(str(kid).strip())
+    elif isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict):
+                _populate_crl_from_json(crl, {"revocations": [item]})
+            elif isinstance(item, str) and item.strip():
+                crl.revoke_claim(item.strip())
+
+
+def _load_cli_crl(crl_file: Path | None, state_db: Path | None = None) -> ClaimRevocationList:
+    if crl_file is not None and crl_file.exists() and _is_sqlite_file(crl_file) and state_db is None:
+        return ClaimRevocationList(sqlite_path=crl_file)
+    crl = ClaimRevocationList(sqlite_path=state_db)
+    if crl_file is not None and crl_file.exists():
+        if _is_sqlite_file(crl_file):
+            tmp = ClaimRevocationList(sqlite_path=crl_file)
+            try:
+                _populate_crl_from_json(crl, {"revocations": tmp.list_revocations()})
+            finally:
+                tmp.close()
+        else:
+            parsed = json.loads(crl_file.read_text(encoding="utf-8"))
+            _populate_crl_from_json(crl, parsed)
+    return crl
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -265,6 +388,58 @@ def main(argv: list[str] | None = None) -> int:
     sess_rcpt.add_argument("--state-db", type=Path, default=argparse.SUPPRESS)
     sess_rcpt.add_argument("--receipt-db", type=Path, default=argparse.SUPPRESS)
 
+    exch = sub.add_parser("exchange", help="OKF-Exchange v1 inter-org zero-leakage verifiable claim exchange")
+    exch_sub = exch.add_subparsers(dest="exchange_command", required=True)
+
+    exch_issue = exch_sub.add_parser("issue", help="Issue a signed OKF-Exchange v1 VerifiableClaimPacket")
+    exch_issue.add_argument("--concept", required=True, help="OKF concept id")
+    exch_issue.add_argument("--audience-org", required=True, help="Target receiving organization id")
+    exch_issue.add_argument("--role", default="finance_analyst")
+    exch_issue.add_argument("--org", default="org-us")
+    exch_issue.add_argument("--user", default="cli-user")
+    exch_issue.add_argument("--cross-org", action="store_true")
+    exch_issue.add_argument("--assert", dest="assertions", action="append", default=[], help="metric:op:threshold or JSON")
+    exch_issue.add_argument("--disclosed", action="append", default=[], help="k=v scalar aggregate")
+    exch_issue.add_argument("--threshold-only", action="store_true")
+    exch_issue.add_argument("--epistemic-label", default=None)
+    exch_issue.add_argument("--ttl-seconds", type=int, default=3600)
+    exch_issue.add_argument("--out", type=Path, default=None)
+    exch_issue.add_argument("--receipt-db", type=Path, default=None)
+    exch_issue.add_argument("--state-db", type=Path, default=None)
+
+    exch_verify = exch_sub.add_parser("verify", help="Verify an OKF-Exchange v1 packet offline against a pinned key")
+    exch_verify.add_argument("--packet", type=Path, required=True, help="Path to VerifiableClaimPacket JSON")
+    exch_verify.add_argument("--issuer-pubkey-b64", default=None)
+    exch_verify.add_argument("--issuer-pubkey-file", type=Path, default=None)
+    exch_verify.add_argument("--allow-unpinned", action="store_true", help="Explicitly allow unpinned embedded packet key")
+    exch_verify.add_argument("--expected-okf-sha256", default=None)
+    exch_verify.add_argument("--expected-ossie-sha256", default=None)
+    exch_verify.add_argument("--audience-org", default=None)
+    exch_verify.add_argument("--require-measured", action="store_true")
+    exch_verify.add_argument("--crl-file", type=Path, default=None)
+    exch_verify.add_argument("--state-db", type=Path, default=None)
+
+    exch_cs = exch_sub.add_parser("countersign", help="Verify and bilaterally countersign an OKF-Exchange v1 packet")
+    exch_cs.add_argument("--packet", type=Path, required=True, help="Path to VerifiableClaimPacket JSON")
+    exch_cs.add_argument("--issuer-pubkey-b64", default=None)
+    exch_cs.add_argument("--issuer-pubkey-file", type=Path, default=None)
+    exch_cs.add_argument("--allow-unpinned", action="store_true")
+    exch_cs.add_argument("--receiver-org", default="org-eu")
+    exch_cs.add_argument("--acceptance-note", default="Verified offline and accepted.")
+    exch_cs.add_argument("--out", type=Path, default=None)
+    exch_cs.add_argument("--receipt-db", type=Path, default=None)
+    exch_cs.add_argument("--crl-file", type=Path, default=None)
+    exch_cs.add_argument("--state-db", type=Path, default=None)
+
+    exch_rev = exch_sub.add_parser("revoke", help="Revoke a claim_id or issuer key_id in the OKF-Exchange CRL")
+    exch_rev.add_argument("--claim-id", default=None)
+    exch_rev.add_argument("--key-id", default=None)
+    exch_rev.add_argument("--reason", default="revoked_by_issuer")
+    exch_rev.add_argument("--revoked-by", default="admin")
+    exch_rev.add_argument("--issuer-org", default="")
+    exch_rev.add_argument("--state-db", type=Path, default=None)
+    exch_rev.add_argument("--crl-file", type=Path, default=None)
+
     args = parser.parse_args(argv)
 
     if args.command == "verify":
@@ -366,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
                     )
             html_doc = (
                 "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-                "<title>Workspace OKF ↔ Apache Ossie Proof Report (v4.0.0)</title>"
+                f"<title>Workspace OKF ↔ Apache Ossie Proof Report (v{html.escape(str(obs['mesh_version']))})</title>"
                 "<style>body{font-family:system-ui,sans-serif;background:#0a0e14;color:#e6edf5;max-width:1180px;margin:2rem auto;padding:0 1rem;}"
                 "table{width:100%;border-collapse:collapse;margin-top:1rem;font-size:13px;}"
                 "th,td{padding:10px 12px;border-bottom:1px solid #243247;text-align:left;}"
@@ -847,6 +1022,212 @@ def main(argv: list[str] | None = None) -> int:
             mgr.close()
             conn.close()
             ledger.close()
+
+    if args.command == "exchange":
+        if args.exchange_command == "issue":
+            fixtures_dir = args.repo_root.resolve() / "fixtures" / "knowledge_packs"
+            conn = init_warehouse(
+                ":memory:",
+                fixtures_dir=fixtures_dir if fixtures_dir.is_dir() else None,
+            )
+            receipt_db = args.receipt_db
+            crl_db = args.state_db
+            ledger = ReceiptLedger(sqlite_path=receipt_db)
+            crl = ClaimRevocationList(sqlite_path=crl_db)
+            try:
+                engine = SemanticTrustEngine(args.repo_root, conn, ledger=ledger)
+                issuer = ClaimIssuer(
+                    engine=engine,
+                    issuer_org_id=args.org,
+                    ledger=ledger,
+                    crl=crl,
+                )
+                parsed_assertions = [_parse_exchange_assertion(a) for a in args.assertions]
+                disclosed_map: dict[str, float | int | str | bool] | None = None
+                if args.disclosed:
+                    disclosed_map = {}
+                    for item in args.disclosed:
+                        if "=" not in item:
+                            raise ValueError(f"--disclosed '{item}' must be in key=value form.")
+                        k, _, v = item.partition("=")
+                        disclosed_map[k.strip()] = _parse_exchange_scalar(v)
+                principal = Principal(
+                    user_id=args.user,
+                    role=args.role,
+                    org_id=args.org,
+                    allow_cross_org=args.cross_org,
+                )
+                packet = issuer.issue_claim(
+                    principal=principal,
+                    concept_id=args.concept,
+                    audience_org_id=args.audience_org,
+                    assertions=parsed_assertions,
+                    disclosed_aggregates=disclosed_map,
+                    disclosure_mode="threshold_only" if args.threshold_only else "aggregate_and_threshold",
+                    requested_epistemic_label=args.epistemic_label,
+                    ttl_seconds=args.ttl_seconds,
+                )
+                pkt_dict = packet.to_dict()
+                if args.out is not None:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(json.dumps(pkt_dict, indent=2), encoding="utf-8")
+                print(json.dumps(pkt_dict, indent=2))
+                return 0
+            except Exception as exc:
+                print(json.dumps({"error": str(exc)}, indent=2))
+                return 2
+            finally:
+                crl.close()
+                conn.close()
+                ledger.close()
+
+        if args.exchange_command == "verify":
+            crl: ClaimRevocationList | None = None
+            try:
+                packet_dict = json.loads(args.packet.read_text(encoding="utf-8"))
+                pinned_pub = _resolve_pinned_pubkey(
+                    pubkey_b64=args.issuer_pubkey_b64,
+                    pubkey_file=args.issuer_pubkey_file,
+                    allow_unpinned=args.allow_unpinned,
+                    packet_dict=packet_dict if isinstance(packet_dict, dict) else {},
+                )
+                if pinned_pub is None:
+                    print(
+                        json.dumps(
+                            {
+                                "verified": False,
+                                "status": "DENIED",
+                                "error": "PINNED_KEY_REQUIRED: provide --issuer-pubkey-b64 or --issuer-pubkey-file (or pass --allow-unpinned explicitly).",
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 2
+                crl = _load_cli_crl(args.crl_file, args.state_db)
+                verifier = ClaimVerifier(crl=crl)
+                res = verifier.verify_claim(
+                    packet_dict,
+                    pinned_issuer_public_key_b64=pinned_pub,
+                    expected_okf_sha256=args.expected_okf_sha256,
+                    expected_ossie_sha256=args.expected_ossie_sha256,
+                    expected_audience_org_id=args.audience_org,
+                    require_measured=args.require_measured,
+                    crl=crl,
+                )
+                print(json.dumps({"verified": res.valid, **res.to_dict()}, indent=2))
+                return 0 if res.valid else 1
+            except Exception as exc:
+                print(json.dumps({"verified": False, "error": str(exc)}, indent=2))
+                return 1
+            finally:
+                if crl is not None:
+                    crl.close()
+
+        if args.exchange_command == "countersign":
+            crl = None
+            ledger = ReceiptLedger(sqlite_path=args.receipt_db)
+            try:
+                packet_dict = json.loads(args.packet.read_text(encoding="utf-8"))
+                pinned_pub = _resolve_pinned_pubkey(
+                    pubkey_b64=args.issuer_pubkey_b64,
+                    pubkey_file=args.issuer_pubkey_file,
+                    allow_unpinned=args.allow_unpinned,
+                    packet_dict=packet_dict if isinstance(packet_dict, dict) else {},
+                )
+                if pinned_pub is None:
+                    print(
+                        json.dumps(
+                            {
+                                "error": "PINNED_KEY_REQUIRED: provide --issuer-pubkey-b64 or --issuer-pubkey-file (or pass --allow-unpinned explicitly).",
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 2
+                crl = _load_cli_crl(args.crl_file, args.state_db)
+                verifier = ClaimVerifier(
+                    receiver_org_id=args.receiver_org,
+                    ledger=ledger,
+                    crl=crl,
+                )
+                updated_pkt, cs = verifier.countersign(
+                    packet_dict,
+                    pinned_issuer_public_key_b64=pinned_pub,
+                    crl=crl,
+                    acceptance_note=args.acceptance_note,
+                )
+                out_obj = {
+                    "packet": updated_pkt.to_dict(),
+                    "countersignature": cs.to_dict(),
+                    "receiver_merkle_root": ledger.compute_merkle_root(),
+                }
+                if args.out is not None:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(json.dumps(updated_pkt.to_dict(), indent=2), encoding="utf-8")
+                print(json.dumps(out_obj, indent=2))
+                return 0
+            except Exception as exc:
+                print(json.dumps({"error": str(exc)}, indent=2))
+                return 2
+            finally:
+                if crl is not None:
+                    crl.close()
+                ledger.close()
+
+        if args.exchange_command == "revoke":
+            claim_id = args.claim_id.strip() if args.claim_id else ""
+            key_id = args.key_id.strip() if args.key_id else ""
+            if not claim_id and not key_id:
+                print(json.dumps({"error": "Provide --claim-id or --key-id to revoke."}, indent=2))
+                return 2
+            crl_is_json = args.crl_file is not None and not (args.crl_file.exists() and _is_sqlite_file(args.crl_file))
+            sqlite_target = args.state_db
+            if sqlite_target is None and not crl_is_json:
+                if args.crl_file is not None:
+                    sqlite_target = args.crl_file
+                else:
+                    sqlite_target = _resolve_cli_dbs(args.repo_root, None, None)[0].with_suffix(".crl.db")
+            crl = _load_cli_crl(args.crl_file, sqlite_target)
+            try:
+                entries: list[dict[str, object]] = []
+                if claim_id:
+                    entries.append(
+                        crl.revoke_claim(
+                            claim_id,
+                            reason=args.reason,
+                            revoked_by=args.revoked_by,
+                            issuer_org_id=args.issuer_org,
+                        )
+                    )
+                if key_id:
+                    entries.append(
+                        crl.revoke_key(
+                            key_id,
+                            reason=args.reason,
+                            revoked_by=args.revoked_by,
+                            issuer_org_id=args.issuer_org,
+                        )
+                    )
+                all_revs = crl.list_revocations()
+                if crl_is_json and args.crl_file is not None:
+                    args.crl_file.parent.mkdir(parents=True, exist_ok=True)
+                    args.crl_file.write_text(
+                        json.dumps({"schema": EXCHANGE_CRL_SCHEMA, "revocations": all_revs}, indent=2),
+                        encoding="utf-8",
+                    )
+                print(
+                    json.dumps(
+                        {
+                            "revoked": True,
+                            "entries": entries,
+                            "crl_count": len(all_revs),
+                        },
+                        indent=2,
+                    )
+                )
+                return 0
+            finally:
+                crl.close()
 
     if args.command == "eval":
         report = run_locked_eval_gate(args.repo_root)

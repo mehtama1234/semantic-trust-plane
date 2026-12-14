@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import asdict
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ from .action_contracts import ActionContractManager
 from .agent_runtime import PlaneName, ProposalControlAction, SessionRuntimeManager
 from .auth import SemanticAuthenticator
 from .crypto_provenance import CosignAttestor, Ed25519KeyPair, TEEAttestor
+from .delegation import DelegationManager
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .federated import FederatedTrustEngine
@@ -25,6 +27,7 @@ from .observatory import collect_workspace_observatory
 from .ossie_compiler import compile_ossie_sql, load_ossie_model, verify_attestation
 from .overrides import OverrideGovernanceQueue
 from .preflight import run_production_preflight
+from .proof_exchange import ClaimIssuer, ClaimRevocationList, ClaimVerifier
 from .self_healing import SelfHealingOrchestrator
 from .sentinel import DriftSentinel
 from .telemetry import SemanticTelemetry
@@ -190,6 +193,7 @@ class SessionCreatePayload(BaseModel):
     attention_budget_max: int = 5
     max_proposals_per_turn: int = 2
     preferences: dict[str, Any] = Field(default_factory=dict)
+    delegation_chain: list[dict[str, Any]] | str | None = None
 
 
 class SessionTurnPayload(BaseModel):
@@ -205,6 +209,92 @@ class SessionTurnPayload(BaseModel):
     requested_fields: list[str] = Field(default_factory=list)
     requested_epistemic_label: str | None = None
     proactive_signals: list[dict[str, Any]] = Field(default_factory=list)
+    delegation_chain: list[dict[str, Any]] | str | None = None
+    required_boundary: str | None = None
+
+
+class ExchangeIssuePayload(BaseModel):
+    concept_id: str
+    audience_org_id: str
+    user_id: str = "alice"
+    role: str = "finance_analyst"
+    org_id: str = "org-us"
+    allow_cross_org: bool = False
+    assertions: list[dict[str, Any]] = Field(default_factory=list)
+    disclosed_aggregates: dict[str, Any] | None = None
+    disclosure_mode: Literal["threshold_only", "aggregate_and_threshold"] = "aggregate_and_threshold"
+    group_by: list[str] = Field(default_factory=list)
+    filters: dict[str, str] = Field(default_factory=dict)
+    requested_epistemic_label: str | None = None
+    ttl_seconds: int = 3600
+    raw_rows: list[dict[str, Any]] | None = None
+    extra_metrics: dict[str, Any] | None = None
+
+
+class ExchangeVerifyPayload(BaseModel):
+    packet: dict[str, Any]
+    pinned_issuer_public_key_b64: str | None = None
+    expected_okf_sha256: str | None = None
+    expected_ossie_sha256: str | None = None
+    expected_audience_org_id: str | None = None
+    require_measured: bool = False
+
+
+class ExchangeCountersignPayload(BaseModel):
+    packet: dict[str, Any]
+    pinned_issuer_public_key_b64: str | None = None
+    expected_okf_sha256: str | None = None
+    expected_ossie_sha256: str | None = None
+    require_measured: bool = False
+    receiver_org_id: str = "org-eu"
+    acceptance_note: str = "Verified offline and accepted."
+
+
+class ExchangeRevokePayload(BaseModel):
+    claim_id: str | None = None
+    key_id: str | None = None
+    reason: str = "revoked_by_issuer"
+    revoked_by: str = "admin"
+
+
+class DelegationIssuePayload(BaseModel):
+    issuer_id: str = "orchestrator"
+    subject_id: str
+    role: str = "finance_analyst"
+    org_id: str = "org-us"
+    allowed_concepts: list[str] = Field(default_factory=lambda: ["concept.net_revenue"])
+    execution_boundary: Literal["read_only", "read_and_propose_escalation", "hitl_signed_action"] = "read_only"
+    max_calls: int = 10
+    max_depth: int = 3
+    ttl_seconds: int = 3600
+    expires_at: str | None = None
+
+
+class DelegationAttenuatePayload(BaseModel):
+    parent_chain: list[dict[str, Any]] | str | dict[str, Any]
+    subject_id: str
+    allowed_concepts: list[str] | None = None
+    org_id: str | None = None
+    role: str | None = None
+    execution_boundary: str | None = None
+    max_calls: int | None = None
+    max_depth: int | None = None
+    ttl_seconds: int | None = None
+    expires_at: str | None = None
+
+
+class DelegationVerifyPayload(BaseModel):
+    chain: list[dict[str, Any]] | str | dict[str, Any]
+    concept_id: str | None = None
+    org_id: str | None = None
+    required_boundary: str | None = None
+    consume_call: bool = False
+
+
+class DelegationRevokePayload(BaseModel):
+    token_id: str
+    reason: str = "revoked_by_authority"
+    revoked_by: str = "admin"
 
 
 class SessionRevokePayload(BaseModel):
@@ -309,13 +399,30 @@ def create_app(
         workspace_root=default_workspace_root,
     )
     resolved_session_db = session_db_path or (Path(sess_db_env) if sess_db_env else None)
+    delegation_manager = DelegationManager(ledger=engine.ledger, telemetry=telemetry)
     sessions = SessionRuntimeManager(
         engine=engine,
         ledger=engine.ledger,
         signer=bundle_signer,
         sqlite_path=resolved_session_db,
         federated_knowledge=federated_knowledge,
+        delegation_manager=delegation_manager,
     )
+    claim_crl = ClaimRevocationList()
+    claim_issuer = ClaimIssuer(
+        engine=engine,
+        ledger=engine.ledger,
+        cosign_attestor=cosign_attestor,
+        crl=claim_crl,
+        telemetry=telemetry,
+    )
+    claim_verifier = ClaimVerifier(
+        receiver_org_id="org-eu",
+        ledger=ReceiptLedger(),
+        crl=claim_crl,
+        telemetry=telemetry,
+    )
+    receiver_verifiers: dict[str, ClaimVerifier] = {claim_verifier.receiver_org_id: claim_verifier}
 
     def _resolve_principal(
         *,
@@ -335,8 +442,8 @@ def create_app(
 
     app = FastAPI(
         title="Semantic Trust Plane",
-        version="4.0.0",
-        description="OKF + Apache Ossie + SHA-256 Attestation + RLS + Tamper-Evident Receipts",
+        version="5.0.0",
+        description="OKF + Apache Ossie + SHA-256 Attestation + RLS + OKF-Exchange v1 + DelegationToken",
     )
 
     @app.get("/health")
@@ -817,7 +924,7 @@ def create_app(
             status_str = "ok"
         return {
             "status": status_str,
-            "mesh_version": "4.0.0",
+            "mesh_version": "5.0.0",
             "total_scans": st["total_scans"],
             "total_incidents": st["total_incidents"],
             "p1_blocks": st["p1_blocks"],
@@ -907,8 +1014,11 @@ def create_app(
                 max_proposals_per_turn=payload.max_proposals_per_turn,
                 preferences=payload.preferences,
                 traceparent=traceparent,
+                delegation_chain=payload.delegation_chain,
             )
             return sess.to_dict()
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -985,6 +1095,8 @@ def create_app(
                 requested_epistemic_label=payload.requested_epistemic_label,
                 proactive_signals=payload.proactive_signals,
                 traceparent=traceparent,
+                delegation_chain=payload.delegation_chain,
+                required_boundary=payload.required_boundary,
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1216,6 +1328,269 @@ def create_app(
             if temp_fk is not None:
                 temp_fk.close()
 
+    @app.post("/v1/exchange/issue")
+    def exchange_issue(
+        payload: ExchangeIssuePayload,
+        traceparent: str = Header(default=""),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.user_id,
+                role=payload.role,
+                org_id=payload.org_id,
+                allow_cross_org=payload.allow_cross_org,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            packet = claim_issuer.issue_claim(
+                principal=principal,
+                concept_id=payload.concept_id,
+                audience_org_id=payload.audience_org_id,
+                assertions=payload.assertions,
+                disclosed_aggregates=payload.disclosed_aggregates,
+                disclosure_mode=payload.disclosure_mode,
+                group_by=tuple(payload.group_by),
+                filters=payload.filters,
+                requested_epistemic_label=payload.requested_epistemic_label,
+                ttl_seconds=payload.ttl_seconds,
+                traceparent=traceparent,
+                raw_rows=payload.raw_rows,
+                extra_metrics=payload.extra_metrics,
+            )
+            return {
+                "packet": packet.to_dict(),
+                "issuer_merkle_root": engine.ledger.compute_merkle_root(),
+            }
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.post("/v1/exchange/verify")
+    def exchange_verify(payload: ExchangeVerifyPayload) -> dict[str, Any]:
+        pinned_pub = (
+            payload.pinned_issuer_public_key_b64
+            if payload.pinned_issuer_public_key_b64 is not None
+            else base64.b64encode(claim_issuer.signer.public_key).decode("ascii")
+        )
+        res = claim_verifier.verify_claim(
+            payload.packet,
+            pinned_issuer_public_key_b64=pinned_pub,
+            expected_okf_sha256=payload.expected_okf_sha256,
+            expected_ossie_sha256=payload.expected_ossie_sha256,
+            expected_audience_org_id=payload.expected_audience_org_id,
+            require_measured=payload.require_measured,
+            crl=claim_crl,
+        )
+        return {"verified": res.valid, **res.to_dict()}
+
+    @app.post("/v1/exchange/countersign")
+    def exchange_countersign(payload: ExchangeCountersignPayload) -> dict[str, Any]:
+        pinned_pub = (
+            payload.pinned_issuer_public_key_b64
+            if payload.pinned_issuer_public_key_b64 is not None
+            else base64.b64encode(claim_issuer.signer.public_key).decode("ascii")
+        )
+        verifier_for_org = receiver_verifiers.get(payload.receiver_org_id)
+        if verifier_for_org is None:
+            verifier_for_org = ClaimVerifier(
+                receiver_org_id=payload.receiver_org_id,
+                ledger=ReceiptLedger(),
+                crl=claim_crl,
+                telemetry=telemetry,
+            )
+            receiver_verifiers[payload.receiver_org_id] = verifier_for_org
+        try:
+            signed_pkt, countersig = verifier_for_org.countersign(
+                payload.packet,
+                pinned_issuer_public_key_b64=pinned_pub,
+                expected_okf_sha256=payload.expected_okf_sha256,
+                expected_ossie_sha256=payload.expected_ossie_sha256,
+                require_measured=payload.require_measured,
+                crl=claim_crl,
+                acceptance_note=payload.acceptance_note,
+            )
+            recorded_pkt = claim_issuer.record_countersignature(
+                signed_pkt,
+                countersig,
+                pinned_receiver_public_key_b64=base64.b64encode(verifier_for_org.signer.public_key).decode("ascii"),
+            )
+            final_cs = (
+                recorded_pkt.countersignature.to_dict()
+                if recorded_pkt.countersignature is not None
+                else countersig.to_dict()
+            )
+            return {
+                "packet": recorded_pkt.to_dict(),
+                "countersignature": final_cs,
+                "issuer_merkle_root": engine.ledger.compute_merkle_root(),
+                "receiver_merkle_root": verifier_for_org.ledger.compute_merkle_root(),
+            }
+        except (PermissionError, ValueError, KeyError) as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.post("/v1/exchange/revoke")
+    def exchange_revoke(
+        payload: ExchangeRevokePayload,
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.revoked_by,
+                role="executive",
+                org_id=claim_issuer.issuer_org_id,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        effective_revoked_by = principal.user_id if (enforced or x_api_key or authorization) else payload.revoked_by
+        claim_id = payload.claim_id.strip() if payload.claim_id else ""
+        key_id = payload.key_id.strip() if payload.key_id else ""
+        if not claim_id and not key_id:
+            raise HTTPException(status_code=400, detail="Provide 'claim_id' or 'key_id' to revoke.")
+        entry: dict[str, Any] = {}
+        entries: list[dict[str, Any]] = []
+        if claim_id:
+            entry = claim_crl.revoke_claim(
+                claim_id,
+                reason=payload.reason,
+                revoked_by=effective_revoked_by,
+                issuer_org_id=claim_issuer.issuer_org_id,
+            )
+            entries.append(entry)
+        if key_id:
+            entry = claim_crl.revoke_key(
+                key_id,
+                reason=payload.reason,
+                revoked_by=effective_revoked_by,
+                issuer_org_id=claim_issuer.issuer_org_id,
+            )
+            entries.append(entry)
+        return {
+            "revoked": True,
+            "entry": entry,
+            "entries": entries,
+            "crl_count": len(claim_crl.list_revocations()),
+        }
+
+    @app.post("/v1/delegation/issue")
+    def delegation_issue(
+        payload: DelegationIssuePayload,
+        traceparent: str = Header(default=""),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.issuer_id,
+                role=payload.role,
+                org_id=payload.org_id,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        try:
+            tok, chain = delegation_manager.issue_root_token(
+                issuer_id=payload.issuer_id,
+                subject_id=payload.subject_id,
+                role=principal.role,
+                org_id=principal.org_id,
+                allowed_concepts=payload.allowed_concepts,
+                execution_boundary=payload.execution_boundary,
+                max_calls=payload.max_calls,
+                max_depth=payload.max_depth,
+                ttl_seconds=payload.ttl_seconds,
+                expires_at=payload.expires_at,
+                traceparent=traceparent,
+            )
+            return {
+                "token": tok.to_dict(),
+                "chain": [t.to_dict() for t in chain],
+                "token_hash": tok.token_hash,
+            }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.post("/v1/delegation/attenuate")
+    def delegation_attenuate(
+        payload: DelegationAttenuatePayload,
+        traceparent: str = Header(default=""),
+    ) -> dict[str, Any]:
+        try:
+            child, chain = delegation_manager.attenuate_token(
+                payload.parent_chain,
+                subject_id=payload.subject_id,
+                allowed_concepts=payload.allowed_concepts,
+                org_id=payload.org_id,
+                role=payload.role,
+                execution_boundary=payload.execution_boundary,  # type: ignore[arg-type]
+                max_calls=payload.max_calls,
+                max_depth=payload.max_depth,
+                ttl_seconds=payload.ttl_seconds,
+                expires_at=payload.expires_at,
+                traceparent=traceparent,
+            )
+            return {
+                "token": child.to_dict(),
+                "chain": [t.to_dict() for t in chain],
+                "token_hash": child.token_hash,
+            }
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/delegation/verify")
+    def delegation_verify(
+        payload: DelegationVerifyPayload,
+        traceparent: str = Header(default=""),
+    ) -> dict[str, Any]:
+        res = delegation_manager.verify_chain(
+            payload.chain,
+            concept_id=payload.concept_id,
+            org_id=payload.org_id,
+            required_boundary=payload.required_boundary,
+            consume_call=payload.consume_call,
+            traceparent=traceparent,
+        )
+        return res.to_dict()
+
+    @app.post("/v1/delegation/revoke")
+    def delegation_revoke(
+        payload: DelegationRevokePayload,
+        traceparent: str = Header(default=""),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.revoked_by,
+                role="executive",
+                org_id="org-us",
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        effective_revoked_by = principal.user_id if (enforced or x_api_key or authorization) else payload.revoked_by
+        try:
+            return delegation_manager.revoke_token(
+                payload.token_id,
+                reason=payload.reason,
+                revoked_by=effective_revoked_by,
+                traceparent=traceparent,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/metrics", response_class=PlainTextResponse)
     def prometheus_metrics() -> str:
         return engine.telemetry.render_prometheus()
@@ -1256,7 +1631,7 @@ def create_app(
     def dashboard() -> str:
         return """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Semantic Trust Plane — Live Governance Studio</title>
+<title>Semantic Trust Plane v5.0.0 — Live Governance Studio</title>
 <style>
   :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   * { box-sizing:border-box; }
@@ -1296,7 +1671,7 @@ def create_app(
   .badge-meta { background:var(--panel2); color:var(--muted); border:1px solid var(--border); }
 </style></head><body>
 <header>
-  <div class="brand"><span class="dot"></span>Semantic Trust Plane · Governance Studio</div>
+  <div class="brand"><span class="dot"></span>Semantic Trust Plane v5.0.0 · Governance Studio</div>
   <div id="health-pill" class="pill">Loading attestations...</div>
 </header>
 <main>
@@ -1304,6 +1679,7 @@ def create_app(
     <button id="tab-studio" type="button" class="tab-btn active" onclick="switchTab('studio')">Governance Studio</button>
     <button id="tab-observatory" type="button" class="tab-btn" onclick="switchTab('observatory')">Workspace Observatory</button>
     <button id="tab-sentinel" type="button" class="tab-btn" onclick="switchTab('sentinel')">Drift Sentinel &amp; Session Runtime</button>
+    <button id="tab-exchange" type="button" class="tab-btn" onclick="switchTab('exchange')">OKF-Exchange &amp; Delegation (v5.0.0)</button>
   </nav>
 
   <section id="panel-studio" class="tab-panel active">
@@ -1448,6 +1824,34 @@ def create_app(
       </div>
     </div>
   </section>
+
+  <section id="panel-exchange" class="tab-panel">
+    <div class="grid">
+      <div class="card">
+        <h2>OKF-Exchange v1 · Inter-Org Zero-Leakage Verifiable Claims</h2>
+        <div class="btn-row">
+          <button type="button" class="b-ok" onclick="issueDemoClaim()">1. Issue Verifiable Claim</button>
+          <button type="button" class="b-blue" onclick="verifyDemoClaim()">2. Verify Offline</button>
+          <button type="button" class="b-purple" onclick="countersignDemoClaim()">3. Bilateral Countersign</button>
+          <button type="button" class="b-red" onclick="revokeDemoClaim()">4. Revoke Claim</button>
+        </div>
+        <div id="exchange-kpis" class="kpi-row"></div>
+        <pre id="exchange-out">Click "1. Issue Verifiable Claim" to emit an Ed25519 + Cosign DSSE + Merkle VerifiableClaimPacket with zero raw tenant rows.</pre>
+      </div>
+
+      <div class="card">
+        <h2>Multi-Agent Delegation · Monotone Ed25519 Capability Chains</h2>
+        <div class="btn-row">
+          <button type="button" class="b-ok" onclick="issueDemoDelegation()">1. Issue Root Token</button>
+          <button type="button" class="b-blue" onclick="attenuateDemoDelegation()">2. Attenuate Child</button>
+          <button type="button" class="b-warn" onclick="attemptEscalationDemo()">3. Test Blocked Escalation</button>
+          <button type="button" class="b-red" onclick="revokeDemoDelegation()">4. Revoke Root</button>
+        </div>
+        <div id="delegation-kpis" class="kpi-row"></div>
+        <pre id="delegation-out">Click "1. Issue Root Token" to mint an Ed25519-chained DelegationToken and inspect strict monotone attenuation.</pre>
+      </div>
+    </div>
+  </section>
 </main>
 <script>
 const CASES = {
@@ -1460,12 +1864,15 @@ function switchTab(tab) {
   const isStudio = tab === 'studio';
   const isObs = tab === 'observatory';
   const isSen = tab === 'sentinel';
+  const isExch = tab === 'exchange';
   document.getElementById('tab-studio').classList.toggle('active', isStudio);
   document.getElementById('tab-observatory').classList.toggle('active', isObs);
   document.getElementById('tab-sentinel').classList.toggle('active', isSen);
+  document.getElementById('tab-exchange').classList.toggle('active', isExch);
   document.getElementById('panel-studio').classList.toggle('active', isStudio);
   document.getElementById('panel-observatory').classList.toggle('active', isObs);
   document.getElementById('panel-sentinel').classList.toggle('active', isSen);
+  document.getElementById('panel-exchange').classList.toggle('active', isExch);
   if (isObs) {
     loadObservatory();
   } else if (isSen) {
@@ -1637,7 +2044,7 @@ async function loadSentinelStatus() {
   const incData = await (await fetch('/v1/sentinel/incidents')).json();
   kpisEl.replaceChildren();
   addKpiPill(kpisEl, `Status: ${st.status || 'ok'}`, st.status === 'ok' ? 'ok' : 'bad');
-  addKpiPill(kpisEl, `Mesh v${st.mesh_version || '4.0.0'}`, 'accent');
+  addKpiPill(kpisEl, `Mesh v${st.mesh_version || '5.0.0'}`, 'accent');
   addKpiPill(kpisEl, `Scans: ${st.total_scans || 0}`, '');
   addKpiPill(kpisEl, `Incidents: ${st.total_incidents || 0}`, (st.total_incidents || 0) > 0 ? 'bad' : 'ok');
   addKpiPill(kpisEl, `P1 Blocks: ${st.p1_blocks || 0}`, (st.p1_blocks || 0) > 0 ? 'bad' : 'ok');
@@ -1793,6 +2200,146 @@ async function loadSentinelPanel() {
     renderSessionView(listRes.sessions[0]);
   }
 }
+let latestClaimPacket = null;
+let latestDelegationChain = null;
+async function issueDemoClaim() {
+  const res = await (await fetch('/v1/exchange/issue', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      concept_id:'concept.net_revenue',
+      audience_org_id:'org-eu',
+      user_id:'alice',
+      role:'finance_analyst',
+      org_id:'org-us',
+      assertions:[{metric:'net_revenue', op:'>=', threshold:4000000, unit:'USD'}],
+      disclosure_mode:'aggregate_and_threshold'
+    })
+  })).json();
+  latestClaimPacket = res.packet || null;
+  const kpis = document.getElementById('exchange-kpis');
+  kpis.replaceChildren();
+  if (latestClaimPacket) {
+    addKpiPill(kpis, `Claim: ${latestClaimPacket.claim_id}`, 'accent');
+    addKpiPill(kpis, `Epistemic: ${latestClaimPacket.epistemic_class}`, 'ok');
+    addKpiPill(kpis, `Zero PII/Rows: ${latestClaimPacket.zero_pii && latestClaimPacket.zero_raw_tenant_rows}`, 'ok');
+  }
+  document.getElementById('exchange-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
+async function verifyDemoClaim() {
+  if (!latestClaimPacket) await issueDemoClaim();
+  const res = await (await fetch('/v1/exchange/verify', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({packet: latestClaimPacket, expected_audience_org_id:'org-eu', require_measured:true})
+  })).json();
+  const kpis = document.getElementById('exchange-kpis');
+  addKpiPill(kpis, `Verify: ${res.status || res.verified}`, res.verified ? 'ok' : 'bad');
+  document.getElementById('exchange-out').textContent = JSON.stringify(res, null, 2);
+}
+async function countersignDemoClaim() {
+  if (!latestClaimPacket) await issueDemoClaim();
+  const resp = await fetch('/v1/exchange/countersign', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({packet: latestClaimPacket, receiver_org_id:'org-eu', require_measured:true})
+  });
+  const res = await resp.json();
+  if (res.packet) latestClaimPacket = res.packet;
+  const kpis = document.getElementById('exchange-kpis');
+  addKpiPill(kpis, resp.ok ? 'Bilateral: SIGNED' : 'Bilateral: BLOCKED', resp.ok ? 'ok' : 'bad');
+  document.getElementById('exchange-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
+async function revokeDemoClaim() {
+  if (!latestClaimPacket) await issueDemoClaim();
+  const res = await (await fetch('/v1/exchange/revoke', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({claim_id: latestClaimPacket.claim_id, reason:'revoked_in_studio'})
+  })).json();
+  const kpis = document.getElementById('exchange-kpis');
+  addKpiPill(kpis, `CRL: ${res.crl_count || 0} revoked`, 'bad');
+  document.getElementById('exchange-out').textContent = JSON.stringify(res, null, 2);
+}
+async function issueDemoDelegation() {
+  const res = await (await fetch('/v1/delegation/issue', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      issuer_id:'orchestrator-us',
+      subject_id:'planner-agent',
+      role:'finance_analyst',
+      org_id:'org-us',
+      allowed_concepts:['concept.net_revenue', 'concept.gross_margin'],
+      execution_boundary:'read_and_propose_escalation',
+      max_calls:10,
+      max_depth:3
+    })
+  })).json();
+  latestDelegationChain = res.chain || null;
+  const kpis = document.getElementById('delegation-kpis');
+  kpis.replaceChildren();
+  if (res.token) {
+    addKpiPill(kpis, `Root: ${res.token.token_id}`, 'accent');
+    addKpiPill(kpis, `Boundary: ${res.token.execution_boundary}`, 'ok');
+  }
+  document.getElementById('delegation-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
+async function attenuateDemoDelegation() {
+  if (!latestDelegationChain) await issueDemoDelegation();
+  const res = await (await fetch('/v1/delegation/attenuate', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      parent_chain: latestDelegationChain,
+      subject_id:'subagent-reader',
+      allowed_concepts:['concept.net_revenue'],
+      execution_boundary:'read_only',
+      max_calls:3
+    })
+  })).json();
+  if (res.chain) latestDelegationChain = res.chain;
+  const kpis = document.getElementById('delegation-kpis');
+  if (res.token) {
+    addKpiPill(kpis, `Child depth=${res.token.depth}`, 'ok');
+    addKpiPill(kpis, `Boundary: ${res.token.execution_boundary}`, 'ok');
+  }
+  document.getElementById('delegation-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
+async function attemptEscalationDemo() {
+  if (!latestDelegationChain) await issueDemoDelegation();
+  const resp = await fetch('/v1/delegation/attenuate', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      parent_chain: latestDelegationChain,
+      subject_id:'rogue-subagent',
+      execution_boundary:'hitl_signed_action'
+    })
+  });
+  const res = await resp.json();
+  const kpis = document.getElementById('delegation-kpis');
+  addKpiPill(kpis, `Escalation: HTTP ${resp.status}`, resp.status === 403 ? 'bad' : 'ok');
+  document.getElementById('delegation-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
+async function revokeDemoDelegation() {
+  if (!latestDelegationChain) await issueDemoDelegation();
+  const rootId = latestDelegationChain[0].token_id;
+  const res = await (await fetch('/v1/delegation/revoke', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({token_id: rootId, reason:'revoked_in_studio'})
+  })).json();
+  const kpis = document.getElementById('delegation-kpis');
+  addKpiPill(kpis, `Revoked: ${rootId}`, 'bad');
+  document.getElementById('delegation-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
 refreshHealth(); refreshReceipts();
 </script></body></html>"""
 
@@ -1805,6 +2352,10 @@ refreshHealth(); refreshReceipts();
     app.state.sessions = sessions
     app.state.federated_knowledge = federated_knowledge
     app.state.workspace_root = default_workspace_root
+    app.state.claim_issuer = claim_issuer
+    app.state.claim_verifier = claim_verifier
+    app.state.claim_crl = claim_crl
+    app.state.delegation_manager = delegation_manager
     return app
 
 

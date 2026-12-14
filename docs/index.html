@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Semantic Trust Plane v4.0.0 — Governed Agent Sessions, 21-Repo Federation &amp; Drift Sentinel</title>
+  <title>Semantic Trust Plane v5.0.0 — OKF-Exchange v1, Attenuated Multi-Agent Delegation &amp; 21-Repo Federation</title>
   <style>
     :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
     * { box-sizing:border-box; }
@@ -32,13 +32,13 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE <span style="color:var(--accent);font-family:var(--mono);font-size:12px;">v4.0.0</span></div>
-  <div class="pill">30/30 OKF↔Ossie SHA-256 Verified · 21 Repos · Governed Multi-Turn Sessions · 6/6 Red-Team Blocked</div>
+  <div class="brand"><span class="dot"></span>SEMANTIC TRUST PLANE <span style="color:var(--accent);font-family:var(--mono);font-size:12px;">v5.0.0</span></div>
+  <div class="pill">OKF-Exchange v1 · Attenuated DelegationToken · 30/30 OKF↔Ossie SHA-256 Verified · 6/6 Red-Team Blocked</div>
 </header>
 <main>
   <section class="hero">
     <h1>Cryptographically Verifiable Enterprise Knowledge &amp; Semantic Control Plane</h1>
-    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, <strong>Governed Multi-Turn Agent Sessions</strong> (4-plane isolation, per-turn authority re-check, attention budget, Ed25519 + Merkle <code>traceparent</code>), <strong>21-Repo / 30-Concept Universal Knowledge Federation</strong> (FTS5/BM25 + Ossie SQL), autonomous <strong>Cross-Repo Drift Sentinel</strong>, real Postgres 17 <code>NOBYPASSRLS</code> + DuckDB Parquet execution, MCP tools, and a Meridian-style locked-exam CI gate. <a href="workspace-audit.html">View Live 21-Repo / 30-Concept Proof Report &rarr;</a></p>
+    <p>Unites Git-native <strong>Open Knowledge Format (OKF)</strong> ("The Why") and <strong>Apache Ossie</strong> ("The How") with fail-closed SHA-256 pinning, <strong>OKF-Exchange v1</strong> (zero-leakage Ed25519 + Cosign DSSE + Merkle verifiable claim packets &amp; bilateral counter-signatures), <strong>Cryptographically Attenuated Multi-Agent Delegation</strong> (<code>DelegationToken</code> monotone capability chains), <strong>Governed Multi-Turn Agent Sessions</strong>, <strong>21-Repo / 30-Concept Universal Knowledge Federation</strong>, autonomous <strong>Cross-Repo Drift Sentinel</strong>, real Postgres 17 <code>NOBYPASSRLS</code> + DuckDB Parquet execution, MCP tools, and a Meridian-style locked-exam CI gate. <a href="workspace-audit.html">View Live 21-Repo / 30-Concept Proof Report &rarr;</a></p>
   </section>
 
   <div class="kpis">
@@ -46,7 +46,7 @@
     <div class="kpi"><div class="kpi-l">Repos Audited</div><div class="kpi-v">21 Repos</div></div>
     <div class="kpi"><div class="kpi-l">Red-Team Gauntlet</div><div class="kpi-v" style="color:var(--ok)">6 / 6 Blocked</div></div>
     <div class="kpi"><div class="kpi-l">SQL Dialects</div><div class="kpi-v">6 Engines</div></div>
-    <div class="kpi"><div class="kpi-l">Release / Mesh</div><div class="kpi-v">v4.0.0</div></div>
+    <div class="kpi"><div class="kpi-l">Release / Mesh</div><div class="kpi-v">v5.0.0</div></div>
   </div>
 
   <div class="grid">
@@ -74,7 +74,22 @@
   </div>
 
   <div class="card">
-    <h2>Phase 4 Governed Session Runtime, 21-Repo Knowledge Federation &amp; Live Sentinel Control Room (v4.0.0)</h2>
+    <h2>Phase 5 Inter-Org Claim Exchange (OKF-Exchange v1) &amp; Multi-Agent Delegation (v5.0.0)</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;margin-bottom:12px;">
+      <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+        <div style="color:var(--ok);font-weight:700">OKF-Exchange v1 (Zero-Leakage B2B Claims)</div>
+        <div style="color:var(--muted);margin-top:4px;">CLI: <code>trustplane exchange issue|verify|countersign|revoke</code><br/>API: <code>/v1/exchange/{issue,verify,countersign,revoke}</code><br/>Offline Ed25519 + Cosign DSSE + Merkle proof, pinned keys, CRL, epistemic guard, and bilateral counter-signature chaining.</div>
+      </div>
+      <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+        <div style="color:var(--accent);font-weight:700">Attenuated Multi-Agent Delegation</div>
+        <div style="color:var(--muted);margin-top:4px;">API: <code>/v1/delegation/{issue,attenuate,verify,revoke}</code><br/>Strict monotone Ed25519 attenuation across <code>allowed_concepts</code>, <code>org_id</code>, <code>execution_boundary</code>, <code>max_calls</code>, <code>max_depth</code>, and <code>expires_at</code>.</div>
+      </div>
+      <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+        <div style="color:var(--accent);font-weight:700">B2B &amp; Delegation Control Room UI</div>
+        <div style="color:var(--muted);margin-top:4px;">UI: <code>&lt;DelegationChainGraph /&gt;</code> &amp; <code>&lt;VerifiableClaimCard /&gt;</code><br/>Governance Studio Tab 4 (<code>OKF-Exchange &amp; Delegation</code>) wired to live issuance, verification, attenuation, and revocation endpoints.</div>
+      </div>
+    </div>
+    <h2>Phase 4 Governed Session Runtime, 21-Repo Knowledge Federation &amp; Live Sentinel Control Room</h2>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-family:var(--mono);font-size:11px;margin-bottom:12px;">
       <div style="background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:10px;">
         <div style="color:var(--accent);font-weight:700">Governed Multi-Turn Sessions</div>

@@ -116,6 +116,12 @@ def _scalar_mult(
     return acc
 
 
+def _is_identity(point: tuple[int, int, int, int]) -> bool:
+    x, y, z, _ = point
+    z_mod = z % _P
+    return z_mod != 0 and (x % _P) == 0 and (y % _P) == z_mod
+
+
 def _encode_point(point: tuple[int, int, int, int]) -> bytes:
     x, y, z, _ = point
     zinv = pow(z, -1, _P)
@@ -189,11 +195,11 @@ class Ed25519KeyPair:
         if len(public_key) != 32 or len(signature) != 64:
             return False
         a_point = _decode_point(public_key)
-        if a_point is None:
+        if a_point is None or _is_identity(a_point) or _is_identity(_scalar_mult(a_point, 8)):
             return False
         r_bytes = signature[:32]
         r_point = _decode_point(r_bytes)
-        if r_point is None:
+        if r_point is None or _is_identity(r_point) or _is_identity(_scalar_mult(r_point, 8)):
             return False
         s = int.from_bytes(signature[32:], "little")
         # Strict canonical scalar check prevents signature malleability.
