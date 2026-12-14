@@ -14,7 +14,7 @@ from .crypto_provenance import (
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import verify_attestation
 
-MESH_VERSION = "6.0.0"
+MESH_VERSION = "7.0.0"
 
 
 def _discover_okf_repos(ws_root: Path) -> list[Path]:

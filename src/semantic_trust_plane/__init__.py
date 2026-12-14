@@ -1,4 +1,4 @@
-"""Semantic Trust Plane: OKF + Apache Ossie + SHA-256 Attestation + RLS + Continuous Compliance + Counterfactual Replay."""
+"""Semantic Trust Plane: OKF + Apache Ossie + SHA-256 Attestation + RLS + Continuous Compliance + Counterfactual Replay + Federation Witness Mesh + Streaming Guard."""
 
 from .compliance_engine import (
     ALL_FRAMEWORKS,
@@ -8,6 +8,33 @@ from .compliance_engine import (
     ComplianceMatrixSnapshot,
     verify_compliance_bundle,
 )
+from .federation_mesh import (
+    DEFAULT_GOSSIP_MAX_AGE_SECONDS,
+    DEFAULT_GOSSIP_MAX_CLOCK_SKEW_SECONDS,
+    FEDERATION_CHECKPOINT_SCHEMA,
+    FEDERATION_CRL_GOSSIP_SCHEMA,
+    FEDERATION_EQUIVOCATION_SCHEMA,
+    FEDERATION_HANDSHAKE_SCHEMA,
+    FEDERATION_JWKS_SCHEMA,
+    FEDERATION_PEER_SCHEMA,
+    FEDERATION_WITNESS_SIG_SCHEMA,
+    CRLGossipEnvelope,
+    EquivocationAlert,
+    EquivocationError,
+    EquivocationViolationType,
+    FederationAuthError,
+    FederationConflictError,
+    FederationMeshManager,
+    FederationValidationError,
+    MerkleWitnessCheckpoint,
+    PeerNodeRecord,
+    PeerStatus,
+    SignedPeerHandshake,
+    WitnessCosignature,
+    WitnessVerificationResult,
+    WitnessVerificationStatus,
+    verify_witness_checkpoint,
+)
 from .replay_simulator import (
     CounterfactualReplaySimulator,
     PolicyCandidateSpec,
@@ -16,8 +43,21 @@ from .replay_simulator import (
     extract_historical_traces,
     verify_replay_report,
 )
+from .streaming_guard import (
+    STREAM_CHUNK_SCHEMA,
+    STREAM_RECEIPT_SCHEMA,
+    GuardedChunkResult,
+    StreamChunkInput,
+    StreamGuardConfig,
+    StreamingReceiptCheckpoint,
+    StreamingSemanticGuard,
+    StreamTerminalStatus,
+    StreamType,
+    compute_chunk_merkle_root,
+    verify_streaming_receipt,
+)
 
-__version__ = "6.0.0"
+__version__ = "7.0.0"
 
 __all__ = [
     "__version__",
@@ -33,4 +73,42 @@ __all__ = [
     "extract_historical_traces",
     "verify_compliance_bundle",
     "verify_replay_report",
+    # Phase 7: Federated Multi-Node Merkle Witness Mesh
+    "FEDERATION_PEER_SCHEMA",
+    "FEDERATION_HANDSHAKE_SCHEMA",
+    "FEDERATION_CHECKPOINT_SCHEMA",
+    "FEDERATION_WITNESS_SIG_SCHEMA",
+    "FEDERATION_EQUIVOCATION_SCHEMA",
+    "FEDERATION_CRL_GOSSIP_SCHEMA",
+    "FEDERATION_JWKS_SCHEMA",
+    "DEFAULT_GOSSIP_MAX_AGE_SECONDS",
+    "DEFAULT_GOSSIP_MAX_CLOCK_SKEW_SECONDS",
+    "PeerStatus",
+    "EquivocationViolationType",
+    "WitnessVerificationStatus",
+    "FederationValidationError",
+    "FederationAuthError",
+    "FederationConflictError",
+    "EquivocationError",
+    "PeerNodeRecord",
+    "SignedPeerHandshake",
+    "WitnessCosignature",
+    "MerkleWitnessCheckpoint",
+    "EquivocationAlert",
+    "CRLGossipEnvelope",
+    "WitnessVerificationResult",
+    "FederationMeshManager",
+    "verify_witness_checkpoint",
+    # Phase 7: Real-Time Streaming Semantic Guard
+    "STREAM_CHUNK_SCHEMA",
+    "STREAM_RECEIPT_SCHEMA",
+    "StreamType",
+    "StreamTerminalStatus",
+    "StreamGuardConfig",
+    "StreamChunkInput",
+    "GuardedChunkResult",
+    "StreamingReceiptCheckpoint",
+    "StreamingSemanticGuard",
+    "compute_chunk_merkle_root",
+    "verify_streaming_receipt",
 ]

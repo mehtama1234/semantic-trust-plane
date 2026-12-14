@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import base64
 import hashlib
 import html
 import json
 import os
+import secrets
 import sys
 import tempfile
 from dataclasses import asdict
@@ -14,11 +17,20 @@ from .action_contracts import ActionContractManager
 from .agent_runtime import SessionRuntimeManager, verify_session_receipt_bundle
 from .attest import governed_attest_concept
 from .compliance_engine import ComplianceEngine, RegulatoryFrameworkId, verify_compliance_bundle
+from .crypto_provenance import Ed25519KeyPair
 from .dbt_importer import import_dbt_schema
+from .delegation import DelegationManager
 from .diff import diff_ossie_files
 from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .federated import FederatedTrustEngine
+from .federation_mesh import (
+    EquivocationError,
+    FederationAuthError,
+    FederationConflictError,
+    FederationMeshManager,
+    FederationValidationError,
+)
 from .graph import build_lineage_graph
 from .ledger import ReceiptLedger, verify_audit_bundle
 from .mcp_server import SemanticTrustMCPServer
@@ -37,6 +49,7 @@ from .proof_exchange import (
 from .replay_simulator import CounterfactualReplaySimulator, PolicyCandidateSpec
 from .self_healing import SelfHealingOrchestrator
 from .sentinel import DriftSentinel
+from .streaming_guard import StreamGuardConfig, StreamingSemanticGuard
 from .universal_adapters import export_adapter, import_adapter
 from .warehouse import init_warehouse
 
@@ -169,6 +182,51 @@ def _load_cli_crl(crl_file: Path | None, state_db: Path | None = None) -> ClaimR
             parsed = json.loads(crl_file.read_text(encoding="utf-8"))
             _populate_crl_from_json(crl, parsed)
     return crl
+
+
+def _load_or_create_federation_identity(
+    state_db: Path | None,
+    *,
+    default_node_id: str = "node-cli",
+) -> tuple[str, Ed25519KeyPair, int]:
+    if state_db is None:
+        signer = Ed25519KeyPair.generate(key_id=f"fed-{default_node_id}")
+        return default_node_id, signer, 0
+    key_file = state_db.with_suffix(state_db.suffix + ".fedkey.json")
+    if key_file.is_file():
+        data = json.loads(key_file.read_text(encoding="utf-8"))
+        seed = base64.b64decode(str(data["seed_b64"]).encode("ascii"))
+        nid = str(data.get("node_id", default_node_id))
+        kid = str(data.get("key_id", f"fed-{nid}"))
+        last_seq = int(data.get("last_lamport_seq", 0))
+        return nid, Ed25519KeyPair.generate(seed=seed, key_id=kid), last_seq
+    seed = secrets.token_bytes(32)
+    kid = f"fed-{default_node_id}"
+    signer = Ed25519KeyPair.generate(seed=seed, key_id=kid)
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+    key_file.write_text(
+        json.dumps(
+            {
+                "node_id": default_node_id,
+                "key_id": kid,
+                "seed_b64": base64.b64encode(seed).decode("ascii"),
+                "last_lamport_seq": 0,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return default_node_id, signer, 0
+
+
+def _bump_federation_lamport_seq(state_db: Path | None, seq: int) -> None:
+    if state_db is None:
+        return
+    key_file = state_db.with_suffix(state_db.suffix + ".fedkey.json")
+    if key_file.is_file():
+        data = json.loads(key_file.read_text(encoding="utf-8"))
+        data["last_lamport_seq"] = int(seq)
+        key_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -483,6 +541,70 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--max-staleness", action="append", default=[], help="Max staleness override as concept_id=hours")
     rep.add_argument("--no-auto-reattest", action="store_true", help="Do not auto-reattest candidate OKF SHA-256 inside sandbox")
     rep.add_argument("--out", type=Path, default=None, help="Optional path to write ReplayImpactReport JSON")
+
+    fed_mesh = sub.add_parser(
+        "federation",
+        help="Federated Multi-Node Merkle Witness Mesh, Equivocation Detection & CRL Gossip (v7.0.0)",
+    )
+    fed_mesh_sub = fed_mesh.add_subparsers(dest="federation_command", required=True)
+
+    fed_status = fed_mesh_sub.add_parser("status", help="Show local node keys, peers, checkpoints, and equivocation alerts")
+    fed_status.add_argument("--state-db", type=Path, default=None)
+    fed_status.add_argument("--receipt-db", type=Path, default=None)
+
+    fed_peers = fed_mesh_sub.add_parser("peers", help="List enrolled and quarantined federation peers")
+    fed_peers.add_argument("--state-db", type=Path, default=None)
+
+    fed_enroll = fed_mesh_sub.add_parser("enroll", help="Enroll a federation peer with its pinned Ed25519 public key")
+    fed_enroll.add_argument("--node-id", required=True)
+    fed_enroll.add_argument("--endpoint", required=True)
+    fed_enroll.add_argument("--pubkey-b64", required=True)
+    fed_enroll.add_argument("--org", default="org-us")
+    fed_enroll.add_argument("--key-id", default=None)
+    fed_enroll.add_argument("--state-db", type=Path, default=None)
+
+    fed_wit = fed_mesh_sub.add_parser("witness", help="Create a local checkpoint or co-sign a peer checkpoint")
+    fed_wit.add_argument("--checkpoint", type=Path, default=None)
+    fed_wit.add_argument("--quorum", type=int, default=None)
+    fed_wit.add_argument("--out", type=Path, default=None)
+    fed_wit.add_argument("--state-db", type=Path, default=None)
+    fed_wit.add_argument("--receipt-db", type=Path, default=None)
+
+    fed_ver = fed_mesh_sub.add_parser("verify-witness", help="Verify a MerkleWitnessCheckpoint offline/against state")
+    fed_ver.add_argument("--checkpoint", type=Path, required=True)
+    fed_ver.add_argument("--trusted-peers", type=Path, default=None)
+    fed_ver.add_argument("--quorum", type=int, default=None)
+    fed_ver.add_argument("--state-db", type=Path, default=None)
+
+    fed_crl = fed_mesh_sub.add_parser("gossip-crl", help="Publish or ingest signed CRL & DelegationToken gossip")
+    fed_crl.add_argument("--publish", action="store_true")
+    fed_crl.add_argument("--revoke-token", action="append", default=[])
+    fed_crl.add_argument("--revoke-claim", action="append", default=[])
+    fed_crl.add_argument("--envelope", type=Path, default=None)
+    fed_crl.add_argument("--out", type=Path, default=None)
+    fed_crl.add_argument("--state-db", type=Path, default=None)
+
+    sg = sub.add_parser(
+        "stream-guard",
+        help="Real-Time Streaming Semantic Guard (PII redaction, ExecutionBoundary breaker, AttentionBudget, signed receipt)",
+    )
+    sg.add_argument("--stream-type", default="token", choices=["token", "tool_call", "voice_turn", "actuator_command"])
+    sg.add_argument("--chunks-file", type=Path, default=None)
+    sg.add_argument("--chunk", action="append", default=[])
+    sg.add_argument("--concept", default=None)
+    sg.add_argument(
+        "--boundary",
+        default="read_only",
+        choices=["read_only", "read_and_propose_escalation", "hitl_signed_action", "physical_interlock_required"],
+    )
+    sg.add_argument("--budget", type=int, default=None)
+    sg.add_argument("--user", default="cli-user")
+    sg.add_argument("--role", default="finance_analyst")
+    sg.add_argument("--org", default="org-us")
+    sg.add_argument("--delegation-file", type=Path, default=None)
+    sg.add_argument("--crl-file", type=Path, default=None)
+    sg.add_argument("--receipt-db", type=Path, default=None)
+    sg.add_argument("--out", type=Path, default=None)
 
     args = parser.parse_args(argv)
 
@@ -1396,6 +1518,231 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"error": str(exc)}, indent=2))
             return 1
         finally:
+            ledger.close()
+
+    if args.command == "federation":
+        state_db = getattr(args, "state_db", None)
+        receipt_db = getattr(args, "receipt_db", None)
+        node_id, signer, last_lamport = _load_or_create_federation_identity(state_db)
+        ledger = ReceiptLedger(sqlite_path=receipt_db)
+        fed = FederationMeshManager(
+            node_id=node_id,
+            org_id="org-us",
+            ledger=ledger,
+            signer=signer,
+            sqlite_path=state_db,
+        )
+        try:
+            if args.federation_command == "status":
+                peers = [p.to_dict() for p in fed.list_peers()]
+                alerts = [a.to_dict() for a in fed.list_equivocations()]
+                checkpoints = [c.to_dict() for c in fed.list_checkpoints()]
+                out_obj = {
+                    "node_id": fed.node_id,
+                    "org_id": fed.org_id,
+                    "key_id": fed.signer.key_id,
+                    "public_key_b64": base64.b64encode(fed.signer.public_key).decode("ascii"),
+                    "ledger_height": len(ledger.entries),
+                    "merkle_root": ledger.compute_merkle_root(),
+                    "peers_count": len(peers),
+                    "peers": peers,
+                    "equivocations_count": len(alerts),
+                    "equivocation_alerts": alerts,
+                    "checkpoints_count": len(checkpoints),
+                    "well_known_keys": fed.export_well_known_keys(),
+                }
+                print(json.dumps(out_obj, indent=2))
+                return 0
+
+            if args.federation_command == "peers":
+                peers = [p.to_dict() for p in fed.list_peers()]
+                print(json.dumps({"node_id": fed.node_id, "count": len(peers), "peers": peers}, indent=2))
+                return 0
+
+            if args.federation_command == "enroll":
+                peer = fed.enroll_peer(
+                    node_id=args.node_id,
+                    endpoint_url=args.endpoint,
+                    public_key_b64=args.pubkey_b64,
+                    org_id=args.org,
+                    key_id=args.key_id,
+                )
+                print(json.dumps({"enrolled": True, "peer": peer.to_dict()}, indent=2))
+                return 0
+
+            if args.federation_command == "witness":
+                if args.checkpoint is not None:
+                    chk_data = json.loads(args.checkpoint.read_text(encoding="utf-8"))
+                    if isinstance(chk_data, dict) and "checkpoint" in chk_data and isinstance(chk_data["checkpoint"], dict):
+                        chk_data = chk_data["checkpoint"]
+                    chk = fed.witness_checkpoint(chk_data, quorum_required=args.quorum)
+                else:
+                    chk = fed.create_checkpoint(quorum_required=args.quorum)
+                chk_dict = chk.to_dict()
+                if args.out is not None:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(json.dumps(chk_dict, indent=2), encoding="utf-8")
+                print(json.dumps(chk_dict, indent=2))
+                return 0
+
+            if args.federation_command == "verify-witness":
+                chk_data = json.loads(args.checkpoint.read_text(encoding="utf-8"))
+                if isinstance(chk_data, dict) and "checkpoint" in chk_data and isinstance(chk_data["checkpoint"], dict):
+                    chk_data = chk_data["checkpoint"]
+                trusted_peers = None
+                if args.trusted_peers is not None:
+                    raw_tp = json.loads(args.trusted_peers.read_text(encoding="utf-8"))
+                    if isinstance(raw_tp, dict) and isinstance(raw_tp.get("peers"), list):
+                        trusted_peers = raw_tp["peers"]
+                        if isinstance(raw_tp.get("keys"), list):
+                            for k in raw_tp["keys"]:
+                                if isinstance(k, dict) and k.get("node_id") and k.get("public_key_b64"):
+                                    trusted_peers.append(
+                                        {
+                                            "node_id": k["node_id"],
+                                            "endpoint_url": f"local://{k['node_id']}",
+                                            "org_id": raw_tp.get("org_id", "org-us"),
+                                            "key_id": k.get("kid", "key"),
+                                            "public_key_b64": k["public_key_b64"],
+                                            "status": "ENROLLED",
+                                            "enrolled_at_utc": raw_tp.get("issued_at_utc", "2026-01-01T00:00:00+00:00"),
+                                        }
+                                    )
+                    else:
+                        trusted_peers = raw_tp
+                res = fed.verify_witness(chk_data, trusted_peers=trusted_peers, quorum_required=args.quorum)
+                print(json.dumps(res.to_dict(), indent=2))
+                return 0 if res.valid else 1
+
+            if args.federation_command == "gossip-crl":
+                if args.publish or ((args.revoke_token or args.revoke_claim) and args.envelope is None):
+                    revs: list[dict[str, object]] = []
+                    for tid in args.revoke_token:
+                        revs.append({"kind": "delegation_token", "target_id": tid})
+                    for cid in args.revoke_claim:
+                        revs.append({"kind": "claim", "target_id": cid})
+                    next_seq = last_lamport + 1
+                    env = fed.publish_crl_gossip(revs, lamport_seq=next_seq)
+                    _bump_federation_lamport_seq(state_db, env.lamport_seq)
+                    env_dict = env.to_dict()
+                    if args.out is not None:
+                        args.out.parent.mkdir(parents=True, exist_ok=True)
+                        args.out.write_text(json.dumps(env_dict, indent=2), encoding="utf-8")
+                    print(json.dumps(env_dict, indent=2))
+                    return 0
+
+                if args.envelope is not None:
+                    env_data = json.loads(args.envelope.read_text(encoding="utf-8"))
+                    if isinstance(env_data, dict) and "envelope" in env_data and isinstance(env_data["envelope"], dict):
+                        env_data = env_data["envelope"]
+                    res = fed.ingest_crl_gossip(env_data)
+                    print(json.dumps(res, indent=2))
+                    return 0
+
+                print(json.dumps({"error": "Provide --publish or --envelope PATH."}, indent=2))
+                return 2
+        except EquivocationError as exc:
+            print(
+                json.dumps(
+                    {
+                        "valid": False,
+                        "status": "EQUIVOCATION_DETECTED",
+                        "equivocation_detected": True,
+                        "alert": exc.alert.to_dict(),
+                        "error": str(exc),
+                    },
+                    indent=2,
+                )
+            )
+            return 2
+        except (FederationValidationError, FederationAuthError, FederationConflictError) as exc:
+            print(json.dumps({"error": str(exc), "code": exc.code}, indent=2))
+            return 2
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        finally:
+            fed.close()
+            ledger.close()
+
+    if args.command == "stream-guard":
+        ledger = ReceiptLedger(sqlite_path=args.receipt_db)
+        crl: ClaimRevocationList | None = None
+        del_mgr = DelegationManager(ledger=ledger)
+        try:
+            chunks: list[object] = []
+            if args.chunks_file is not None:
+                raw_chunks = json.loads(args.chunks_file.read_text(encoding="utf-8"))
+                if isinstance(raw_chunks, dict) and isinstance(raw_chunks.get("chunks"), list):
+                    chunks.extend(raw_chunks["chunks"])
+                elif isinstance(raw_chunks, list):
+                    chunks.extend(raw_chunks)
+                else:
+                    raise ValueError("--chunks-file must be a JSON list or {'chunks': [...]}.")
+            for raw_c in args.chunk:
+                s = str(raw_c)
+                if s.strip().startswith("{"):
+                    try:
+                        parsed_c = json.loads(s)
+                        if isinstance(parsed_c, dict):
+                            chunks.append(parsed_c)
+                            continue
+                    except json.JSONDecodeError:
+                        pass
+                chunks.append(s)
+
+            del_chain = None
+            if args.delegation_file is not None:
+                raw_del = json.loads(args.delegation_file.read_text(encoding="utf-8"))
+                if isinstance(raw_del, dict) and "chain" in raw_del:
+                    del_chain = raw_del["chain"]
+                else:
+                    del_chain = raw_del
+
+            if args.crl_file is not None:
+                crl = _load_cli_crl(args.crl_file)
+                if args.crl_file.exists() and not _is_sqlite_file(args.crl_file):
+                    raw_crl = json.loads(args.crl_file.read_text(encoding="utf-8"))
+                    if isinstance(raw_crl, dict):
+                        for item in raw_crl.get("revocations", []) if isinstance(raw_crl.get("revocations"), list) else []:
+                            if isinstance(item, dict) and item.get("kind") == "delegation_token" and item.get("target_id"):
+                                del_mgr.revoke_token(str(item["target_id"]), reason=str(item.get("reason", "revoked_by_crl")))
+                        for tid in raw_crl.get("revoked_token_ids", []) if isinstance(raw_crl.get("revoked_token_ids"), list) else []:
+                            if str(tid).strip():
+                                del_mgr.revoke_token(str(tid).strip(), reason="revoked_by_crl")
+
+            cfg = StreamGuardConfig(
+                stream_type=args.stream_type,
+                principal=Principal(user_id=args.user, role=args.role, org_id=args.org),
+                concept_id=args.concept,
+                execution_boundary=args.boundary,
+                max_attention_units=args.budget,
+                delegation_chain=del_chain,
+                delegation_manager=del_mgr,
+                claim_crl=crl,
+            )
+            guard = StreamingSemanticGuard(cfg, repo_root=args.repo_root, ledger=ledger)
+
+            async def _run_guard() -> tuple[list[dict[str, object]], dict[str, object]]:
+                results: list[dict[str, object]] = []
+                async for item in guard.intercept_stream(chunks):  # type: ignore[arg-type]
+                    results.append(item.to_dict())
+                rcpt = guard.finalize()
+                return results, rcpt.to_dict()
+
+            chunk_dicts, receipt_dict = asyncio.run(_run_guard())
+            out_obj = {"chunks": chunk_dicts, "receipt": receipt_dict}
+            if args.out is not None:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(json.dumps(out_obj, indent=2), encoding="utf-8")
+            print(json.dumps(out_obj, indent=2))
+            return 0 if receipt_dict.get("status") == "COMPLETED" else 2
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 2
+        finally:
+            if crl is not None:
+                crl.close()
             ledger.close()
 
     if args.command == "eval":

@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import base64
 from dataclasses import asdict
+import json
 import os
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Body, FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .action_contracts import ActionContractManager
-from .agent_runtime import PlaneName, ProposalControlAction, SessionRuntimeManager
+from .agent_runtime import AttentionBudget, PlaneName, ProposalControlAction, SessionRuntimeManager
 from .auth import SemanticAuthenticator
 from .compliance_engine import (
     ALL_FRAMEWORKS,
@@ -25,6 +26,13 @@ from .engine import SemanticTrustEngine
 from .eval_gate import run_locked_eval_gate
 from .federated import FederatedTrustEngine
 from .federated_knowledge import FederatedKnowledgeEngine, FederatedKnowledgeRequest
+from .federation_mesh import (
+    EquivocationError,
+    FederationAuthError,
+    FederationConflictError,
+    FederationMeshManager,
+    FederationValidationError,
+)
 from .graph import build_lineage_graph
 from .ledger import ReceiptLedger, verify_audit_bundle
 from .models import FederatedQueryRequest, FederatedSubQuery, Principal, QueryRequest
@@ -37,6 +45,7 @@ from .proof_exchange import ClaimIssuer, ClaimRevocationList, ClaimVerifier
 from .replay_simulator import CounterfactualReplaySimulator, PolicyCandidateSpec
 from .self_healing import SelfHealingOrchestrator
 from .sentinel import DriftSentinel
+from .streaming_guard import StreamGuardConfig, StreamingSemanticGuard, StreamType
 from .telemetry import SemanticTelemetry
 from .universal_adapters import export_adapter, import_adapter
 from .warehouse import init_warehouse
@@ -357,6 +366,37 @@ class ReplaySimulatePayload(BaseModel):
     inventory_age_hours: float = 1.5
 
 
+class FederationPeerEnrollPayload(BaseModel):
+    node_id: str
+    endpoint_url: str
+    public_key_b64: str
+    org_id: str = "org-us"
+    key_id: str | None = None
+    handshake: dict[str, Any] | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class StreamGovernPayload(BaseModel):
+    stream_id: str | None = None
+    stream_type: StreamType = "token"
+    chunks: list[Any] = Field(default_factory=list)
+    user_id: str = "alice"
+    role: str = "finance_analyst"
+    org_id: str = "org-us"
+    allow_cross_org: bool = False
+    concept_id: str | None = None
+    execution_boundary: str = "read_only"
+    allowed_tool_names: list[str] = Field(default_factory=list)
+    max_chunks: int = 1000
+    max_attention_units: int | None = None
+    attention_budget_max: int | None = None
+    delegation_chain: list[dict[str, Any]] | str | None = None
+    redact_pii: bool = True
+    enforce_attestation: bool = True
+    actuator_bounds: dict[str, Any] | None = None
+    stream: bool = True
+
+
 def create_app(
     repo_root: Path | None = None,
     *,
@@ -369,6 +409,8 @@ def create_app(
     action_connector: Any | None = None,
     action_db_path: Path | None = None,
     session_db_path: Path | None = None,
+    federation_db_path: Path | None = None,
+    node_id: str | None = None,
     meridian_evaluator: Any | None = None,
     dataforge_bridge: Any | None = None,
     vericite_sync: Any | None = None,
@@ -469,6 +511,18 @@ def create_app(
         session_manager=sessions,
         signer=bundle_signer,
     )
+    fed_db_env = os.getenv("SEMANTIC_FEDERATION_DB")
+    resolved_fed_db = federation_db_path or (Path(fed_db_env) if fed_db_env else None)
+    resolved_node_id = (node_id or os.getenv("SEMANTIC_NODE_ID") or "node-local").strip() or "node-local"
+    federation = FederationMeshManager(
+        node_id=resolved_node_id,
+        org_id="org-us",
+        ledger=engine.ledger,
+        signer=bundle_signer,
+        sqlite_path=resolved_fed_db,
+        claim_crl=claim_crl,
+        delegation_manager=delegation_manager,
+    )
 
     def _resolve_principal(
         *,
@@ -488,8 +542,8 @@ def create_app(
 
     app = FastAPI(
         title="Semantic Trust Plane",
-        version="6.0.0",
-        description="OKF + Apache Ossie + SHA-256 Attestation + RLS + OKF-Exchange v1 + DelegationToken + Continuous Compliance + Counterfactual Replay",
+        version="7.0.0",
+        description="OKF + Apache Ossie + SHA-256 Attestation + RLS + OKF-Exchange v1 + DelegationToken + Continuous Compliance + Counterfactual Replay + Federation Witness Mesh + Streaming Semantic Guard",
     )
 
     @app.get("/health")
@@ -970,7 +1024,7 @@ def create_app(
             status_str = "ok"
         return {
             "status": status_str,
-            "mesh_version": "6.0.0",
+            "mesh_version": "7.0.0",
             "total_scans": st["total_scans"],
             "total_incidents": st["total_incidents"],
             "p1_blocks": st["p1_blocks"],
@@ -1759,11 +1813,257 @@ def create_app(
         )
         return asdict(prop)
 
+    # -------------------------------------------------------------------
+    # Phase 7: Key Discovery, Federated Merkle Witness Mesh & Streaming Guard
+    # -------------------------------------------------------------------
+
+    @app.get("/.well-known/trustplane-keys.json")
+    def well_known_trustplane_keys() -> dict[str, Any]:
+        return federation.export_well_known_keys()
+
+    @app.get("/v1/federation/peers")
+    def list_federation_peers() -> dict[str, Any]:
+        peers = [p.to_dict() for p in federation.list_peers()]
+        alerts = [a.to_dict() for a in federation.list_equivocations()]
+        checkpoints = [c.to_dict() for c in federation.list_checkpoints()]
+        return {
+            "node_id": federation.node_id,
+            "org_id": federation.org_id,
+            "endpoint_url": federation.endpoint_url,
+            "key_id": federation.signer.key_id,
+            "public_key_b64": base64.b64encode(federation.signer.public_key).decode("ascii"),
+            "ledger_height": len(engine.ledger.entries),
+            "merkle_root": engine.ledger.compute_merkle_root(),
+            "count": len(peers),
+            "peers": peers,
+            "equivocations_count": len(alerts),
+            "equivocation_alerts": alerts,
+            "checkpoints_count": len(checkpoints),
+            "checkpoints": checkpoints,
+        }
+
+    @app.post("/v1/federation/peers")
+    def enroll_federation_peer(payload: FederationPeerEnrollPayload) -> dict[str, Any]:
+        try:
+            peer = federation.enroll_peer(
+                node_id=payload.node_id,
+                endpoint_url=payload.endpoint_url,
+                public_key_b64=payload.public_key_b64,
+                org_id=payload.org_id,
+                key_id=payload.key_id,
+                handshake=payload.handshake,
+                metadata=payload.metadata,
+            )
+            return {"enrolled": True, "peer": peer.to_dict()}
+        except FederationValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FederationAuthError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except FederationConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/v1/federation/witness")
+    def witness_federation_checkpoint(
+        payload: dict[str, Any] | None = Body(default=None),
+    ) -> Any:
+        body = payload if isinstance(payload, dict) else {}
+        try:
+            if not body or (
+                body.get("action") == "checkpoint" and "origin_signature_b64" not in body and "checkpoint" not in body
+            ):
+                q_req = body.get("quorum_required")
+                chk = federation.create_checkpoint(quorum_required=q_req)
+                return chk.to_dict()
+
+            if "checkpoint" in body and isinstance(body["checkpoint"], dict):
+                chk_data = body["checkpoint"]
+                q_req = body.get("quorum_required")
+            else:
+                chk_data = body
+                q_req = None
+
+            cosigned = federation.witness_checkpoint(chk_data, quorum_required=q_req)
+            return cosigned.to_dict()
+        except EquivocationError as exc:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "valid": False,
+                    "status": "EQUIVOCATION_DETECTED",
+                    "equivocation_detected": True,
+                    "alert": exc.alert.to_dict(),
+                    "detail": str(exc),
+                },
+            )
+        except FederationConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except FederationAuthError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except FederationValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/federation/verify-witness")
+    def verify_federation_witness(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Payload must be a JSON object.")
+        if "checkpoint" in payload and isinstance(payload["checkpoint"], dict):
+            chk_data = payload["checkpoint"]
+            trusted_peers = payload.get("trusted_peers")
+            prior_checkpoints = payload.get("prior_checkpoints")
+            quorum_required = payload.get("quorum_required")
+        else:
+            chk_data = payload
+            trusted_peers = None
+            prior_checkpoints = None
+            quorum_required = None
+        res = federation.verify_witness(
+            chk_data,
+            trusted_peers=trusted_peers,
+            prior_checkpoints=prior_checkpoints,
+            quorum_required=quorum_required,
+        )
+        return res.to_dict()
+
+    @app.post("/v1/federation/gossip-crl")
+    def gossip_federation_crl(payload: dict[str, Any] = Body(...)) -> Any:
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Payload must be a JSON object.")
+        try:
+            if payload.get("action") == "publish":
+                revs = payload.get("revocations", [])
+                if not isinstance(revs, list):
+                    raise FederationValidationError("INVALID_REVOCATION", "'revocations' must be a list.")
+                env = federation.publish_crl_gossip(
+                    revs,
+                    lamport_seq=payload.get("lamport_seq"),
+                    nonce=payload.get("nonce"),
+                    issued_at_utc=payload.get("issued_at_utc"),
+                )
+                return env.to_dict()
+
+            env_data = payload["envelope"] if ("envelope" in payload and isinstance(payload["envelope"], dict)) else payload
+            return federation.ingest_crl_gossip(env_data)
+        except FederationAuthError as exc:
+            return JSONResponse(
+                status_code=403,
+                content={"accepted": False, "code": exc.code, "detail": str(exc)},
+            )
+        except FederationConflictError as exc:
+            return JSONResponse(
+                status_code=409,
+                content={"accepted": False, "code": exc.code, "detail": str(exc)},
+            )
+        except FederationValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/stream/govern")
+    async def govern_stream(
+        payload: StreamGovernPayload,
+        traceparent: str = Header(default=""),
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        principal = _resolve_principal(
+            fallback=Principal(
+                user_id=payload.user_id,
+                role=payload.role,
+                org_id=payload.org_id,
+                allow_cross_org=payload.allow_cross_org,
+            ),
+            x_api_key=x_api_key,
+            authorization=authorization,
+        )
+        attention_budget = (
+            AttentionBudget(max_proposals_per_session=payload.attention_budget_max)
+            if payload.attention_budget_max is not None
+            else None
+        )
+        try:
+            cfg = StreamGuardConfig(
+                stream_id=payload.stream_id or "",
+                stream_type=payload.stream_type,
+                principal=principal,
+                concept_id=payload.concept_id,
+                execution_boundary=payload.execution_boundary,
+                allowed_tool_names=tuple(payload.allowed_tool_names),
+                max_chunks=payload.max_chunks,
+                attention_budget=attention_budget,
+                max_attention_units=payload.max_attention_units,
+                delegation_chain=payload.delegation_chain,
+                delegation_manager=delegation_manager,
+                claim_crl=claim_crl,
+                redact_pii=payload.redact_pii,
+                enforce_attestation=payload.enforce_attestation,
+                actuator_bounds=payload.actuator_bounds,
+                traceparent=traceparent,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        guard = StreamingSemanticGuard(
+            cfg,
+            repo_root=root,
+            ledger=engine.ledger,
+            signer=bundle_signer,
+            telemetry=telemetry,
+        )
+
+        if not payload.stream:
+            chunks_out: list[dict[str, Any]] = []
+            async for res in guard.intercept_stream(payload.chunks):
+                chunks_out.append(res.to_dict())
+            receipt = guard.finalize()
+            return JSONResponse(
+                content={"chunks": chunks_out, "receipt": receipt.to_dict()},
+                headers={"traceparent": guard.traceparent},
+            )
+
+        def _sse_frame(event_name: str, data: dict[str, Any]) -> str:
+            return f"event: {event_name}\ndata: {json.dumps(data)}\n\n"
+
+        async def _sse_generator() -> Any:
+            yield _sse_frame(
+                "stream_started",
+                {
+                    "stream_id": guard.stream_id,
+                    "stream_type": cfg.stream_type,
+                    "execution_boundary": cfg.execution_boundary,
+                    "traceparent": guard.traceparent,
+                },
+            )
+            async for res in guard.intercept_stream(payload.chunks):
+                yield _sse_frame("chunk", res.to_dict())
+                if res.action == "ABORT":
+                    yield _sse_frame(
+                        "circuit_breaker",
+                        {
+                            "stream_id": guard.stream_id,
+                            "seq": res.seq,
+                            "kind": res.kind,
+                            "abort_status": res.abort_status,
+                            "abort_reason": res.abort_reason,
+                            "violations": res.violations,
+                            "traceparent": guard.traceparent,
+                        },
+                    )
+            receipt = guard.finalize()
+            yield _sse_frame("receipt_checkpoint", receipt.to_dict())
+
+        return StreamingResponse(
+            _sse_generator(),
+            media_type="text/event-stream",
+            headers={
+                "traceparent": guard.traceparent,
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> str:
         return """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Semantic Trust Plane v6.0.0 — Live Governance Studio</title>
+<title>Semantic Trust Plane v7.0.0 — Live Governance Studio</title>
 <style>
   :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   * { box-sizing:border-box; }
@@ -1803,7 +2103,7 @@ def create_app(
   .badge-meta { background:var(--panel2); color:var(--muted); border:1px solid var(--border); }
 </style></head><body>
 <header>
-  <div class="brand"><span class="dot"></span>Semantic Trust Plane v6.0.0 · Governance Studio</div>
+  <div class="brand"><span class="dot"></span>Semantic Trust Plane v7.0.0 · Governance Studio</div>
   <div id="health-pill" class="pill">Loading attestations...</div>
 </header>
 <main>
@@ -1813,6 +2113,7 @@ def create_app(
     <button id="tab-sentinel" type="button" class="tab-btn" onclick="switchTab('sentinel')">Drift Sentinel &amp; Session Runtime</button>
     <button id="tab-exchange" type="button" class="tab-btn" onclick="switchTab('exchange')">OKF-Exchange &amp; Delegation (v5.0.0)</button>
     <button id="tab-compliance" type="button" class="tab-btn" onclick="switchTab('compliance')">Compliance &amp; Policy Replay (v6.0.0)</button>
+    <button id="tab-federation" type="button" class="tab-btn" onclick="switchTab('federation')">Federation &amp; Stream Guard (v7.0.0)</button>
   </nav>
 
   <section id="panel-studio" class="tab-panel active">
@@ -2054,6 +2355,33 @@ def create_app(
       </div>
     </div>
   </section>
+
+  <section id="panel-federation" class="tab-panel">
+    <div class="grid">
+      <div class="card">
+        <h2>Federated Merkle Witness Mesh &amp; CRL Gossip (v7.0.0)</h2>
+        <div class="btn-row">
+          <button type="button" class="b-blue" onclick="loadFederationStatus()">1. Keys &amp; Peers</button>
+          <button type="button" class="b-ok" onclick="createFederationCheckpoint()">2. Sign Checkpoint</button>
+          <button type="button" class="b-purple" onclick="verifyLatestCheckpoint()">3. Verify Offline</button>
+          <button type="button" class="b-warn" onclick="publishDemoCrlGossip()">4. Publish CRL Gossip</button>
+        </div>
+        <div id="fed-kpis" class="kpi-row"></div>
+        <pre id="fed-out">Click "1. Keys &amp; Peers" or "2. Sign Checkpoint" to inspect /.well-known/trustplane-keys.json, /v1/federation/peers, /v1/federation/witness, /v1/federation/verify-witness, and /v1/federation/gossip-crl.</pre>
+      </div>
+
+      <div class="card">
+        <h2>Real-Time Streaming Semantic Guard (SSE + Circuit Breaker)</h2>
+        <div class="btn-row">
+          <button type="button" class="b-ok" onclick="runStreamPreset('pii')">1. Stream PII Redaction</button>
+          <button type="button" class="b-red" onclick="runStreamPreset('boundary')">2. Boundary Circuit Breaker</button>
+          <button type="button" class="b-warn" onclick="runStreamPreset('budget')">3. AttentionBudget Cutoff</button>
+        </div>
+        <div id="stream-kpis" class="kpi-row"></div>
+        <pre id="stream-out">Select a preset above to stream live SSE events (stream_started, chunk, circuit_breaker, receipt_checkpoint) from POST /v1/stream/govern.</pre>
+      </div>
+    </div>
+  </section>
 </main>
 <script>
 const CASES = {
@@ -2068,22 +2396,27 @@ function switchTab(tab) {
   const isSen = tab === 'sentinel';
   const isExch = tab === 'exchange';
   const isComp = tab === 'compliance';
+  const isFed = tab === 'federation';
   document.getElementById('tab-studio').classList.toggle('active', isStudio);
   document.getElementById('tab-observatory').classList.toggle('active', isObs);
   document.getElementById('tab-sentinel').classList.toggle('active', isSen);
   document.getElementById('tab-exchange').classList.toggle('active', isExch);
   document.getElementById('tab-compliance').classList.toggle('active', isComp);
+  document.getElementById('tab-federation').classList.toggle('active', isFed);
   document.getElementById('panel-studio').classList.toggle('active', isStudio);
   document.getElementById('panel-observatory').classList.toggle('active', isObs);
   document.getElementById('panel-sentinel').classList.toggle('active', isSen);
   document.getElementById('panel-exchange').classList.toggle('active', isExch);
   document.getElementById('panel-compliance').classList.toggle('active', isComp);
+  document.getElementById('panel-federation').classList.toggle('active', isFed);
   if (isObs) {
     loadObservatory();
   } else if (isSen) {
     loadSentinelPanel();
   } else if (isComp) {
     loadComplianceMatrix();
+  } else if (isFed) {
+    loadFederationStatus();
   }
 }
 function addKpiPill(parent, text, cls) {
@@ -2251,7 +2584,7 @@ async function loadSentinelStatus() {
   const incData = await (await fetch('/v1/sentinel/incidents')).json();
   kpisEl.replaceChildren();
   addKpiPill(kpisEl, `Status: ${st.status || 'ok'}`, st.status === 'ok' ? 'ok' : 'bad');
-  addKpiPill(kpisEl, `Mesh v${st.mesh_version || '6.0.0'}`, 'accent');
+  addKpiPill(kpisEl, `Mesh v${st.mesh_version || '7.0.0'}`, 'accent');
   addKpiPill(kpisEl, `Scans: ${st.total_scans || 0}`, '');
   addKpiPill(kpisEl, `Incidents: ${st.total_incidents || 0}`, (st.total_incidents || 0) > 0 ? 'bad' : 'ok');
   addKpiPill(kpisEl, `P1 Blocks: ${st.p1_blocks || 0}`, (st.p1_blocks || 0) > 0 ? 'bad' : 'ok');
@@ -2668,6 +3001,72 @@ async function runReplaySimulation() {
   document.getElementById('replay-out').textContent = JSON.stringify(res, null, 2);
   await refreshReceipts();
 }
+let latestFedCheckpoint = null;
+async function loadFederationStatus() {
+  const [keysRes, peersRes] = await Promise.all([
+    fetch('/.well-known/trustplane-keys.json').then(r => r.json()),
+    fetch('/v1/federation/peers').then(r => r.json())
+  ]);
+  const kpis = document.getElementById('fed-kpis');
+  kpis.replaceChildren();
+  addKpiPill(kpis, `Node: ${peersRes.node_id || ''}`, 'accent');
+  addKpiPill(kpis, `Peers: ${peersRes.count || 0}`, 'ok');
+  addKpiPill(kpis, `Height: ${peersRes.ledger_height || 0}`, '');
+  addKpiPill(kpis, `Equivocations: ${peersRes.equivocations_count || 0}`, (peersRes.equivocations_count || 0) > 0 ? 'bad' : 'ok');
+  document.getElementById('fed-out').textContent = JSON.stringify({well_known_keys: keysRes, federation: peersRes}, null, 2);
+}
+async function createFederationCheckpoint() {
+  const res = await (await fetch('/v1/federation/witness', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({})})).json();
+  latestFedCheckpoint = res;
+  const kpis = document.getElementById('fed-kpis');
+  addKpiPill(kpis, `Checkpoint: ${res.checkpoint_id || ''} (seq=${res.sequence ?? 0})`, 'accent');
+  document.getElementById('fed-out').textContent = JSON.stringify(res, null, 2);
+}
+async function verifyLatestCheckpoint() {
+  if (!latestFedCheckpoint) await createFederationCheckpoint();
+  const res = await (await fetch('/v1/federation/verify-witness', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({checkpoint: latestFedCheckpoint})})).json();
+  const kpis = document.getElementById('fed-kpis');
+  addKpiPill(kpis, `Witness Verify: ${res.status || res.valid}`, res.valid ? 'ok' : 'bad');
+  document.getElementById('fed-out').textContent = JSON.stringify(res, null, 2);
+}
+async function publishDemoCrlGossip() {
+  const res = await (await fetch('/v1/federation/gossip-crl', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'publish', revocations:[{kind:'delegation_token', target_id:'TOK-demo-revoked', reason:'studio_crl_gossip_demo'}]})
+  })).json();
+  const kpis = document.getElementById('fed-kpis');
+  addKpiPill(kpis, `Gossip: ${res.gossip_id || ''} (lamport=${res.lamport_seq ?? 0})`, 'ok');
+  document.getElementById('fed-out').textContent = JSON.stringify(res, null, 2);
+}
+async function runStreamPreset(kind) {
+  let body;
+  if (kind === 'pii') {
+    body = {stream_type:'token', execution_boundary:'read_only', stream:true, chunks:['Employee SSN is 123-45-', '6789 and email alice@example.com.']};
+  } else if (kind === 'boundary') {
+    body = {stream_type:'tool_call', execution_boundary:'read_only', stream:true, chunks:[{kind:'tool_call', content:{tool_name:'read_metrics', arguments:{concept:'net_revenue'}}}, {kind:'tool_call', content:{tool_name:'execute_sql', arguments:{sql:'DROP TABLE fact_ledger'}}}]};
+  } else {
+    body = {stream_type:'token', execution_boundary:'read_only', max_attention_units:2, stream:true, chunks:[{content:'Proposal 1', is_proactive_proposal:true, attention_cost:1}, {content:'Proposal 2', is_proactive_proposal:true, attention_cost:1}, {content:'Proposal 3', is_proactive_proposal:true, attention_cost:1}]};
+  }
+  const resp = await fetch('/v1/stream/govern', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const rawSse = await resp.text();
+  const events = rawSse.trim().split('\n\n').filter(Boolean).map(block => {
+    const lines = block.split('\n');
+    const ev = (lines.find(l => l.startsWith('event:')) || '').replace('event:', '').trim();
+    const dt = (lines.find(l => l.startsWith('data:')) || '').replace('data:', '').trim();
+    return {event: ev, data: dt ? JSON.parse(dt) : {}};
+  });
+  const receiptEv = events.find(e => e.event === 'receipt_checkpoint');
+  const receipt = receiptEv ? receiptEv.data : {};
+  const kpis = document.getElementById('stream-kpis');
+  kpis.replaceChildren();
+  addKpiPill(kpis, `Status: ${receipt.status || 'UNKNOWN'}`, receipt.status === 'COMPLETED' ? 'ok' : 'bad');
+  addKpiPill(kpis, `Chunks: ${receipt.accepted_chunks ?? 0}/${receipt.chunk_count ?? 0}`, 'accent');
+  addKpiPill(kpis, `PII Redactions: ${receipt.total_pii_redactions ?? 0}`, (receipt.total_pii_redactions || 0) > 0 ? 'accent' : '');
+  addKpiPill(kpis, `Merkle: ${String(receipt.chunk_merkle_root || '').slice(0, 12)}…`, 'ok');
+  document.getElementById('stream-out').textContent = JSON.stringify(events, null, 2);
+  await refreshReceipts();
+}
 refreshHealth(); refreshReceipts();
 </script></body></html>"""
 
@@ -2686,6 +3085,7 @@ refreshHealth(); refreshReceipts();
     app.state.delegation_manager = delegation_manager
     app.state.compliance_engine = compliance_engine
     app.state.replay_simulator = replay_simulator
+    app.state.federation = federation
     return app
 
 
