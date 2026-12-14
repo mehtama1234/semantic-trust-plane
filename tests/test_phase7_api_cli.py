@@ -645,16 +645,16 @@ def test_studio_tab6_zero_cdn_exports_and_v7_version_bump(tmp_path: Path) -> Non
     for pat in _ZERO_CDN_RES:
         assert not pat.search(studio_html)
 
-    assert __version__ == "7.0.0"
-    assert MESH_VERSION == "7.0.0"
-    assert client.app.version == "7.0.0"  # type: ignore[union-attr]
+    assert __version__ == "8.0.0"
+    assert MESH_VERSION == "8.0.0"
+    assert client.app.version == "8.0.0"  # type: ignore[union-attr]
     assert "FederationMeshManager" in semantic_trust_plane.__all__
     assert "StreamingSemanticGuard" in semantic_trust_plane.__all__
     assert "verify_witness_checkpoint" in semantic_trust_plane.__all__
     assert "verify_streaming_receipt" in semantic_trust_plane.__all__
 
     pyproject_txt = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "7.0.0"' in pyproject_txt
+    assert 'version = "8.0.0"' in pyproject_txt
 
     readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "v7.0.0" in readme_txt

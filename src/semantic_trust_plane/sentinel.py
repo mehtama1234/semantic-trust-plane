@@ -27,6 +27,7 @@ from .observatory import _discover_okf_repos
 from .okf_loader import canonical_sha256, load_okf_catalog
 from .ossie_compiler import compile_ossie_sql, load_ossie_model, verify_attestation
 from .self_healing import _resolve_meridian_evaluator
+from .tenancy import enforce_tenant_access, is_tenant_scoped, resolve_effective_tenant_id
 from .warehouse import init_warehouse
 
 DriftClassification = Literal[
@@ -64,6 +65,7 @@ class SentinelIncident:
     receipt_index: int
     receipt_hash: str
     provenance: dict[str, Any]
+    tenant_id: str = "default"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -267,6 +269,7 @@ class DriftSentinel:
         signer: Ed25519KeyPair | None = None,
         cosign_attestor: CosignAttestor | None = None,
         meridian_evaluator: Callable[..., dict[str, Any]] | None = None,
+        tenant_id: str | None = None,
     ) -> None:
         self.repo_root = Path(repo_root).resolve() if repo_root is not None else None
         self.workspace_root = workspace_root.resolve() if workspace_root is not None else None
@@ -274,6 +277,7 @@ class DriftSentinel:
         self.signer = signer if signer is not None else Ed25519KeyPair.generate(key_id="stp-sentinel-auditor")
         self.cosign_attestor = cosign_attestor if cosign_attestor is not None else CosignAttestor(mode="simulator")
         self.meridian_evaluator = meridian_evaluator
+        self._tenant_id = tenant_id
         self._lock = threading.Lock()
         self._scan_seq: int = 0
         self._last_scan_utc: str | None = None
@@ -502,7 +506,9 @@ class DriftSentinel:
         baseline_ref: str | None = None,
         baseline_yamls: dict[str, str] | None = None,
         include_provenance: bool = True,
+        tenant_id: str | None = None,
     ) -> SentinelScanReport:
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         if repo_path is None and workspace_root is None and self.repo_root is not None:
             repo_path = self.repo_root
 
@@ -726,6 +732,7 @@ class DriftSentinel:
                     "outcome": item["outcome"],
                     "severity": item["severity"],
                     "requires_human_approval": item["requires_human_approval"],
+                    "tenant_id": eff_tenant,
                     "autonomous_action_executed": False,
                 }
                 r_idx, r_hash = self.ledger.append(ledger_payload)
@@ -818,6 +825,7 @@ class DriftSentinel:
                     receipt_index=r_idx,
                     receipt_hash=r_hash,
                     provenance=dict(provenance) if isinstance(provenance, dict) else {},
+                    tenant_id=eff_tenant,
                 )
                 incidents.append(inc)
                 self._incidents[incident_id] = inc
@@ -944,36 +952,53 @@ class DriftSentinel:
             receipt_index=r_idx,
             receipt_hash=r_hash,
             provenance={},
+            tenant_id=str(payload.get("tenant_id", "default")),
         )
 
-    def _collect_all_incidents(self) -> list[SentinelIncident]:
+    def _collect_all_incidents(self, *, tenant_id: str | None = None) -> list[SentinelIncident]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         merkle_root = self.ledger.compute_merkle_root()
         out: list[SentinelIncident] = []
         for entry in self.ledger.entries:
             payload = entry.get("payload")
             if isinstance(payload, dict) and payload.get("event") == "sentinel_drift_incident":
-                out.append(self._incident_from_ledger_entry(entry, merkle_root))
+                inc = self._incident_from_ledger_entry(entry, merkle_root)
+                if scoped and inc.tenant_id != eff_tenant:
+                    continue
+                out.append(inc)
         return out
 
-    def list_incidents(self, *, outcome: str | None = None) -> list[dict[str, Any]]:
-        items = self._collect_all_incidents()
+    def list_incidents(self, *, outcome: str | None = None, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        items = self._collect_all_incidents(tenant_id=tenant_id)
         if outcome is not None:
             items = [i for i in items if i.outcome == outcome]
         return [i.to_dict() for i in items]
 
-    def get_incident(self, incident_id: str) -> SentinelIncident:
+    def get_incident(self, incident_id: str, *, tenant_id: str | None = None) -> SentinelIncident:
         with self._lock:
             if incident_id in self._incidents:
-                return self._incidents[incident_id]
+                inc = self._incidents[incident_id]
+                enforce_tenant_access(
+                    inc.tenant_id,
+                    tenant_id or self._tenant_id,
+                    resource=f"sentinel_incident '{incident_id}'",
+                )
+                return inc
         for inc in self._collect_all_incidents():
             if inc.incident_id == incident_id:
+                enforce_tenant_access(
+                    inc.tenant_id,
+                    tenant_id or self._tenant_id,
+                    resource=f"sentinel_incident '{incident_id}'",
+                )
                 return inc
         raise KeyError(f"Unknown sentinel incident_id: {incident_id}")
 
-    def status(self) -> dict[str, Any]:
+    def status(self, *, tenant_id: str | None = None) -> dict[str, Any]:
         chain_ok, _ = self.ledger.verify_chain()
         merkle_root = self.ledger.compute_merkle_root()
-        incidents = self._collect_all_incidents()
+        incidents = self._collect_all_incidents(tenant_id=tenant_id)
         p1_blocks = sum(1 for i in incidents if i.outcome == "P1_GOVERNANCE_BLOCK")
         pr_bundles = sum(1 for i in incidents if i.outcome == "REATTESTATION_PR_BUNDLE")
         with self._lock:

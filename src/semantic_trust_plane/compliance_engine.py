@@ -31,6 +31,7 @@ from .ossie_compiler import compile_ossie_sql, verify_attestation
 from .overrides import OverrideGovernanceQueue
 from .proof_exchange import scan_packet_for_leakage
 from .sentinel import DriftSentinel
+from .tenancy import is_tenant_scoped, resolve_effective_tenant_id
 
 # ---------------------------------------------------------------------------
 # Schema Constants & Type Aliases
@@ -460,6 +461,7 @@ class ComplianceCertificationBundle:
     bundle_sha256: str
     provenance: dict[str, Any]
     auditor_dossier_html: str
+    tenant_id: str = "default"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -480,6 +482,7 @@ class ComplianceCertificationBundle:
             "bundle_sha256": self.bundle_sha256,
             "provenance": dict(self.provenance),
             "auditor_dossier_html": self.auditor_dossier_html,
+            "tenant_id": self.tenant_id,
         }
 
     @classmethod
@@ -507,6 +510,7 @@ class ComplianceCertificationBundle:
             bundle_sha256=str(data["bundle_sha256"]),
             provenance=dict(data.get("provenance") or {}),
             auditor_dossier_html=str(data.get("auditor_dossier_html", "")),
+            tenant_id=str(data.get("tenant_id", "default")),
         )
 
 
@@ -607,6 +611,7 @@ class ComplianceEngine:
         cosign_attestor: CosignAttestor | None = None,
         tee_attestor: TEEAttestor | None = None,
         clinical_evidence: dict[str, Any] | None = None,
+        tenant_id: str | None = None,
     ) -> None:
         self.repo_root = Path(repo_root).resolve()
         self.ledger = ledger if ledger is not None else ReceiptLedger()
@@ -642,6 +647,7 @@ class ComplianceEngine:
         )
         self.tee_attestor = tee_attestor
         self.clinical_evidence = clinical_evidence
+        self.tenant_id = tenant_id
 
     # ------------------------------------------------------------------
     # Framework Selection & Evidence Gathering
@@ -670,6 +676,7 @@ class ComplianceEngine:
         *,
         run_eval: bool,
         clinical_evidence: dict[str, Any] | None,
+        tenant_id: str | None = None,
     ) -> _WorkspaceEvidence:
         catalog: dict[str, OKFConcept] = {}
         catalog_error: str | None = None
@@ -706,14 +713,42 @@ class ComplianceEngine:
                 }
             )
 
-        ledger_verified, ledger_msg = self.ledger.verify_chain()
-        merkle_root = self.ledger.compute_merkle_root()
-        ledger_entries = self.ledger.entries
-        sentinel_status = self.sentinel.status()
+        scoped = is_tenant_scoped(tenant_id or self.tenant_id)
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self.tenant_id)
+        ledger_tid = eff_tenant if scoped else None
 
-        proposals = list(self.override_queue.list_all())
-        dpo_pairs = list(self.override_queue.export_dpo_pairs())
-        contracts = list(self.action_manager.list_all())
+        ledger_verified, ledger_msg = self.ledger.verify_chain(tenant_id=ledger_tid)
+        merkle_root = self.ledger.compute_merkle_root(tenant_id=ledger_tid)
+        if scoped:
+            bundle = self.ledger.export_audit_bundle(tenant_id=eff_tenant)
+            ledger_entries = [
+                e
+                for e in bundle.get("entries", [])
+                if (e.get("tenant_id") in (None, eff_tenant))
+                and ((e.get("payload") or {}).get("tenant_id") in (None, eff_tenant))
+            ]
+        else:
+            ledger_entries = self.ledger.entries
+        try:
+            sentinel_status = self.sentinel.status(tenant_id=eff_tenant if scoped else None)
+        except TypeError:
+            sentinel_status = self.sentinel.status()
+
+        proposals = list(
+            self.override_queue.list_all(tenant_id=eff_tenant)
+            if scoped
+            else self.override_queue.list_all()
+        )
+        dpo_pairs = list(
+            self.override_queue.export_dpo_pairs(tenant_id=eff_tenant)
+            if scoped
+            else self.override_queue.export_dpo_pairs()
+        )
+        contracts = list(
+            self.action_manager.list_all(tenant_id=eff_tenant)
+            if scoped
+            else self.action_manager.list_all()
+        )
 
         del_lock = getattr(self.delegation_manager, "_lock", None)
         if del_lock is not None:
@@ -721,10 +756,18 @@ class ComplianceEngine:
                 del_tokens = dict(getattr(self.delegation_manager, "_tokens", {}))
                 del_revocations = dict(getattr(self.delegation_manager, "_revocations", {}))
                 del_usage = dict(getattr(self.delegation_manager, "_usage", {}))
+                del_tenants = dict(getattr(self.delegation_manager, "_token_tenants", {}))
         else:
             del_tokens = dict(getattr(self.delegation_manager, "_tokens", {}))
             del_revocations = dict(getattr(self.delegation_manager, "_revocations", {}))
             del_usage = dict(getattr(self.delegation_manager, "_usage", {}))
+            del_tenants = dict(getattr(self.delegation_manager, "_token_tenants", {}))
+
+        if scoped and del_tenants:
+            allowed_tids = {tid for tid, t_owner in del_tenants.items() if t_owner == eff_tenant}
+            del_tokens = {tid: tok for tid, tok in del_tokens.items() if tid in allowed_tids}
+            del_revocations = {tid: rev for tid, rev in del_revocations.items() if tid in allowed_tids}
+            del_usage = {tid: u for tid, u in del_usage.items() if tid in allowed_tids}
 
         eval_report: EvalGateReport | None = None
         if run_eval:
@@ -2549,9 +2592,14 @@ class ComplianceEngine:
         *,
         run_eval: bool = False,
         clinical_evidence: dict[str, Any] | None = None,
+        tenant_id: str | None = None,
     ) -> ComplianceMatrixSnapshot:
         selected = self._normalize_frameworks(frameworks)
-        ev = self._collect_evidence(run_eval=run_eval, clinical_evidence=clinical_evidence)
+        ev = self._collect_evidence(
+            run_eval=run_eval,
+            clinical_evidence=clinical_evidence,
+            tenant_id=tenant_id,
+        )
 
         evaluators = {
             "eu_ai_act": self._evaluate_eu_ai_act,
@@ -2785,11 +2833,14 @@ class ComplianceEngine:
         clinical_evidence: dict[str, Any] | None = None,
         include_tee: bool = False,
         include_html_dossier: bool = True,
+        tenant_id: str | None = None,
     ) -> ComplianceCertificationBundle:
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self.tenant_id)
         matrix = self.evaluate_matrix(
             frameworks=frameworks,
             run_eval=run_eval,
             clinical_evidence=clinical_evidence,
+            tenant_id=eff_tenant if is_tenant_scoped(tenant_id or self.tenant_id) else None,
         )
         bundle_id = f"COMP-{uuid.uuid4().hex[:12]}"
         generated_utc = _now_utc_iso()
@@ -2803,7 +2854,9 @@ class ComplianceEngine:
         evidence_digests = dict(sorted(evidence_digests.items()))
 
         ev_snapshot = self._collect_evidence(
-            run_eval=False, clinical_evidence=clinical_evidence
+            run_eval=False,
+            clinical_evidence=clinical_evidence,
+            tenant_id=eff_tenant if is_tenant_scoped(tenant_id or self.tenant_id) else None,
         )
         okf_attestations = list(ev_snapshot.okf_attestations)
 
@@ -2811,6 +2864,7 @@ class ComplianceEngine:
             {
                 "event": "compliance_certification_issued",
                 "bundle_id": bundle_id,
+                "tenant_id": eff_tenant,
                 "frameworks_evaluated": frameworks_evaluated,
                 "overall_status": matrix.overall_status,
                 "total_controls": matrix.total_controls,
@@ -2818,10 +2872,16 @@ class ComplianceEngine:
                 "total_gaps": matrix.total_gaps,
                 "overall_coverage_pct": matrix.overall_coverage_pct,
                 "autonomous_action_executed": False,
-            }
+            },
+            tenant_id=eff_tenant,
         )
-        merkle_root = self.ledger.compute_merkle_root()
-        ledger_entry_count = len(self.ledger.entries)
+        scoped = is_tenant_scoped(tenant_id or self.tenant_id)
+        ledger_tid = eff_tenant if scoped else None
+        merkle_root = self.ledger.compute_merkle_root(tenant_id=ledger_tid)
+        if scoped:
+            ledger_entry_count = int(self.ledger.export_audit_bundle(tenant_id=eff_tenant).get("entry_count", 0))
+        else:
+            ledger_entry_count = len(self.ledger.entries)
 
         predicted_rekor_idx: int | str = (
             len(self.cosign_attestor.rekor_log._entries)
@@ -2917,6 +2977,7 @@ class ComplianceEngine:
             bundle_sha256=bundle_sha256,
             provenance=provenance,
             auditor_dossier_html=stored_html,
+            tenant_id=eff_tenant,
         )
 
     @staticmethod

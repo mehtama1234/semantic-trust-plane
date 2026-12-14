@@ -1,8 +1,8 @@
 {
-  "title": "Semantic Trust Plane — OKF/Ossie Governance & SLOs",
+  "title": "Semantic Trust Plane v8.0.0 — OKF/Ossie Governance & HA SLOs",
   "uid": "semantic-trust-plane-slo",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "panels": [
     {
       "id": 1,
@@ -25,8 +25,24 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Average Query Latency (ms)",
-      "targets": [{ "expr": "semantic_trust_query_latency_ms_sum / clamp_min(semantic_trust_query_latency_ms_count, 1)" }]
+      "title": "HTTP Request Latency Quantiles (p50 / p95 / p99 ms)",
+      "targets": [
+        { "expr": "semantic_trust_request_latency_quantile{quantile=\"0.5\"}", "legendFormat": "p50" },
+        { "expr": "semantic_trust_request_latency_quantile{quantile=\"0.95\"}", "legendFormat": "p95" },
+        { "expr": "semantic_trust_request_latency_quantile{quantile=\"0.99\"}", "legendFormat": "p99" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Active SSE Streams",
+      "targets": [{ "expr": "sum(semantic_trust_active_streams)" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Requests by Tenant",
+      "targets": [{ "expr": "sum by (tenant_id) (rate(semantic_trust_tenant_requests_total[5m]))" }]
     }
   ]
 }

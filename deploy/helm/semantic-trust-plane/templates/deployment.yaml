@@ -4,6 +4,7 @@ metadata:
   name: {{ .Release.Name }}-semantic-trust-plane
   labels:
     app.kubernetes.io/name: semantic-trust-plane
+    app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
@@ -18,9 +19,11 @@ spec:
         prometheus.io/path: "/metrics"
         prometheus.io/port: "8000"
     spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds | default 30 }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        fsGroup: 10001
       containers:
         - name: semantic-trust-plane
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -31,27 +34,61 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          {{- if .Values.externalSecrets.enabled }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.externalSecrets.targetSecretName }}
+          {{- end }}
           env:
             - name: SEMANTIC_AUTH_ENFORCED
               value: {{ .Values.env.SEMANTIC_AUTH_ENFORCED | quote }}
+            - name: SEMANTIC_TENANCY_ENFORCED
+              value: {{ .Values.env.SEMANTIC_TENANCY_ENFORCED | quote }}
             - name: SEMANTIC_RLS_SETTING
               value: {{ .Values.env.SEMANTIC_RLS_SETTING | quote }}
+            - name: SEMANTIC_KMS_PROVIDER
+              value: {{ .Values.env.SEMANTIC_KMS_PROVIDER | quote }}
             - name: SEMANTIC_RECEIPT_DB
               value: {{ .Values.env.SEMANTIC_RECEIPT_DB | quote }}
             - name: SEMANTIC_OTEL_SPAN_FILE
               value: {{ .Values.env.SEMANTIC_OTEL_SPAN_FILE | quote }}
+            {{- if .Values.postgres.enabled }}
+            - name: SEMANTIC_STORAGE_BACKEND
+              value: "postgres"
+            - name: SEMANTIC_POSTGRES_HOST
+              value: {{ .Values.postgres.host | quote }}
+            - name: SEMANTIC_POSTGRES_PORT
+              value: {{ .Values.postgres.port | quote }}
+            - name: SEMANTIC_POSTGRES_DB
+              value: {{ .Values.postgres.database | quote }}
+            - name: SEMANTIC_POSTGRES_USER
+              value: {{ .Values.postgres.user | quote }}
+            {{- if not .Values.externalSecrets.enabled }}
+            - name: SEMANTIC_POSTGRES_DSN
+              value: {{ printf "postgresql://%s@%s:%d/%s" .Values.postgres.user .Values.postgres.host (int .Values.postgres.port) .Values.postgres.database | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.redis.enabled }}
+            - name: SEMANTIC_REDIS_URL
+              value: {{ printf "redis://%s:%d/%d" .Values.redis.host (int .Values.redis.port) (int .Values.redis.db) | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
-              path: /health
+              path: /healthz
               port: http
             initialDelaySeconds: 5
             periodSeconds: 15
+            timeoutSeconds: 3
           readinessProbe:
             httpGet:
-              path: /health
+              path: /readyz
               port: http
-            initialDelaySeconds: 3
+            initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

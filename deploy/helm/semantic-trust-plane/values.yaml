@@ -2,18 +2,53 @@ replicaCount: 2
 
 image:
   repository: ghcr.io/mehtama1234/semantic-trust-plane
-  tag: "3.0.0"
+  tag: "8.0.0"
   pullPolicy: IfNotPresent
 
 service:
   type: ClusterIP
   port: 8000
 
+terminationGracePeriodSeconds: 30
+
 env:
   SEMANTIC_AUTH_ENFORCED: "1"
+  SEMANTIC_TENANCY_ENFORCED: "1"
   SEMANTIC_RLS_SETTING: "app.org_id"
+  SEMANTIC_KMS_PROVIDER: "local"
   SEMANTIC_RECEIPT_DB: "/tmp/semantic_receipts.sqlite"
   SEMANTIC_OTEL_SPAN_FILE: "/tmp/semantic_otel_spans.jsonl"
+
+postgres:
+  enabled: true
+  host: "semantic-trust-plane-postgres"
+  port: 5432
+  database: "trustplane"
+  user: "trustplane"
+
+redis:
+  enabled: true
+  host: "semantic-trust-plane-redis"
+  port: 6379
+  db: 0
+
+networkPolicy:
+  enabled: true
+  kmsPort: 8200
+  oidcPort: 443
+
+externalSecrets:
+  enabled: false
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: "vault-backend"
+    kind: "ClusterSecretStore"
+  targetSecretName: "semantic-trust-plane-secrets"
+  remoteRefs:
+    jwtSecretKey: "semantic-trust-plane/jwt-secret"
+    kmsMasterKey: "semantic-trust-plane/kms-master-key"
+    postgresDsnKey: "semantic-trust-plane/postgres-dsn"
+    redisUrlKey: "semantic-trust-plane/redis-url"
 
 autoscaling:
   enabled: true

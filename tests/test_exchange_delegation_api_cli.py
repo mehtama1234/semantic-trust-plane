@@ -442,19 +442,19 @@ def test_studio_dashboard_sentinel_and_v5_metadata_docs() -> None:
 
     r_sen = client.get("/v1/sentinel/status")
     assert r_sen.status_code == 200
-    assert r_sen.json()["mesh_version"] == "7.0.0"
+    assert r_sen.json()["mesh_version"] == "8.0.0"
 
-    assert __version__ == "7.0.0"
-    assert MESH_VERSION == "7.0.0"
+    assert __version__ == "8.0.0"
+    assert MESH_VERSION == "8.0.0"
 
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "7.0.0"' in pyproject
+    assert 'version = "8.0.0"' in pyproject
 
     chart_yaml = (REPO_ROOT / "deploy" / "helm" / "semantic-trust-plane" / "Chart.yaml").read_text(
         encoding="utf-8"
     )
-    assert "version: 5.0.0" in chart_yaml
-    assert 'appVersion: "5.0.0"' in chart_yaml
+    assert "version: 8.0.0" in chart_yaml
+    assert 'appVersion: "8.0.0"' in chart_yaml
 
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "7.0.0" in readme

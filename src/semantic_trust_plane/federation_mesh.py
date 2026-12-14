@@ -25,6 +25,7 @@ from .crypto_provenance import (
 from .delegation import DelegationManager
 from .ledger import ReceiptLedger
 from .proof_exchange import ClaimRevocationList
+from .tenancy import enforce_tenant_access, is_tenant_scoped, resolve_effective_tenant_id
 
 # ---------------------------------------------------------------------------
 # Schema & Protocol Constants
@@ -1079,6 +1080,8 @@ class FederationMeshManager:
         claim_crl: ClaimRevocationList | None = None,
         delegation_manager: DelegationManager | None = None,
         default_quorum: int = 1,
+        storage_backend: Any | None = None,
+        tenant_id: str | None = None,
     ) -> None:
         clean_node = str(node_id).strip()
         if not clean_node:
@@ -1094,6 +1097,11 @@ class FederationMeshManager:
 
         self._lock = threading.RLock()
         self._sqlite_path = sqlite_path
+        self._storage = storage_backend
+        self._tenant_id = tenant_id
+        self._peer_tenants: dict[str, str] = {}
+        self._checkpoint_tenants: dict[str, str] = {}
+        self._alert_tenants: dict[str, str] = {}
         self._local_quarantined = False
         self._outgoing_lamport_seq = 0
         self._federation_revoked_tokens: dict[str, dict[str, Any]] = {}
@@ -1265,7 +1273,15 @@ class FederationMeshManager:
 
         return entries, None
 
-    def _persist_equivocation(self, alert: EquivocationAlert) -> None:
+    def _eff_tenant(self, tenant_id: str | None = None) -> str:
+        return resolve_effective_tenant_id(tenant_id or self._tenant_id)
+
+    def _persist_equivocation(self, alert: EquivocationAlert, *, tenant_id: str | None = None) -> None:
+        eff_tenant = self._eff_tenant(tenant_id)
+        self._alert_tenants[alert.alert_id] = eff_tenant
+        if self._storage is not None:
+            doc = {**alert.to_dict(), "tenant_id": eff_tenant}
+            self._storage.put_record("federation_equivocations", eff_tenant, alert.alert_id, doc)
         assert self._conn is not None
         self._conn.execute(
             """
@@ -1283,7 +1299,12 @@ class FederationMeshManager:
         )
         self._conn.commit()
 
-    def _persist_peer(self, peer: PeerNodeRecord) -> None:
+    def _persist_peer(self, peer: PeerNodeRecord, *, tenant_id: str | None = None) -> None:
+        eff_tenant = self._eff_tenant(tenant_id)
+        self._peer_tenants[peer.node_id] = eff_tenant
+        if self._storage is not None:
+            doc = {**peer.to_dict(), "tenant_id": eff_tenant}
+            self._storage.put_record("federation_peers", eff_tenant, peer.node_id, doc)
         assert self._conn is not None
         self._conn.execute(
             """
@@ -1319,15 +1340,38 @@ class FederationMeshManager:
         )
         self._conn.commit()
 
-    def _load_checkpoints_for_node(self, node_id: str) -> list[MerkleWitnessCheckpoint]:
+    def _load_checkpoints_for_node(self, node_id: str, *, tenant_id: str | None = None) -> list[MerkleWitnessCheckpoint]:
+        if self._storage is not None:
+            eff_tenant = self._eff_tenant(tenant_id)
+            items = [
+                MerkleWitnessCheckpoint.from_dict(r)
+                for r in self._storage.list_records("federation_checkpoints", eff_tenant)
+                if str(r.get("node_id", "")) == node_id
+            ]
+            if items:
+                items.sort(key=lambda c: (c.sequence, c.ledger_height))
+                return items
         assert self._conn is not None
         rows = self._conn.execute(
             "SELECT checkpoint_json FROM federation_checkpoints WHERE node_id = ? ORDER BY sequence ASC, ledger_height ASC",
             (node_id,),
         ).fetchall()
-        return [MerkleWitnessCheckpoint.from_dict(json.loads(str(r[0]))) for r in rows]
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = self._eff_tenant(tenant_id)
+        out: list[MerkleWitnessCheckpoint] = []
+        for r in rows:
+            chk = MerkleWitnessCheckpoint.from_dict(json.loads(str(r[0])))
+            if scoped and self._checkpoint_tenants.get(chk.checkpoint_id, "default") != eff_tenant:
+                continue
+            out.append(chk)
+        return out
 
-    def _load_checkpoint_by_id(self, checkpoint_id: str) -> MerkleWitnessCheckpoint | None:
+    def _load_checkpoint_by_id(self, checkpoint_id: str, *, tenant_id: str | None = None) -> MerkleWitnessCheckpoint | None:
+        if self._storage is not None:
+            eff_tenant = self._eff_tenant(tenant_id)
+            raw = self._storage.get_record("federation_checkpoints", eff_tenant, checkpoint_id)
+            if raw is not None:
+                return MerkleWitnessCheckpoint.from_dict(raw)
         assert self._conn is not None
         row = self._conn.execute(
             "SELECT checkpoint_json FROM federation_checkpoints WHERE checkpoint_id = ?",
@@ -1337,10 +1381,24 @@ class FederationMeshManager:
             return None
         return MerkleWitnessCheckpoint.from_dict(json.loads(str(row[0])))
 
-    def _insert_checkpoint_append_only(self, chk: MerkleWitnessCheckpoint) -> None:
+    def _insert_checkpoint_append_only(self, chk: MerkleWitnessCheckpoint, *, tenant_id: str | None = None) -> None:
+        eff_tenant = self._eff_tenant(tenant_id)
+        self._checkpoint_tenants[chk.checkpoint_id] = eff_tenant
+        existing = self._load_checkpoint_by_id(chk.checkpoint_id, tenant_id=eff_tenant)
+        if existing is not None and existing.checkpoint_body() != chk.checkpoint_body():
+            raise FederationConflictError(
+                "CHECKPOINT_CONFLICT",
+                f"Cannot mutate immutable fields of checkpoint '{chk.checkpoint_id}'.",
+            )
+        if self._storage is not None:
+            doc = {**chk.to_dict(), "tenant_id": eff_tenant}
+            self._storage.put_record("federation_checkpoints", eff_tenant, chk.checkpoint_id, doc)
         assert self._conn is not None
-        existing = self._load_checkpoint_by_id(chk.checkpoint_id)
-        if existing is None:
+        sql_existing = self._conn.execute(
+            "SELECT 1 FROM federation_checkpoints WHERE checkpoint_id = ?",
+            (chk.checkpoint_id,),
+        ).fetchone()
+        if sql_existing is None:
             self._conn.execute(
                 """
                 INSERT INTO federation_checkpoints (
@@ -1361,12 +1419,6 @@ class FederationMeshManager:
                 ),
             )
         else:
-            # Update only witness cosignatures for an identical existing checkpoint_id
-            if existing.checkpoint_body() != chk.checkpoint_body():
-                raise FederationConflictError(
-                    "CHECKPOINT_CONFLICT",
-                    f"Cannot mutate immutable fields of checkpoint '{chk.checkpoint_id}'.",
-                )
             self._conn.execute(
                 "UPDATE federation_checkpoints SET checkpoint_json = ? WHERE checkpoint_id = ?",
                 (json.dumps(chk.to_dict(), sort_keys=True), chk.checkpoint_id),
@@ -1624,42 +1676,90 @@ class FederationMeshManager:
             self._persist_peer(peer)
             return peer
 
-    def get_peer(self, node_id: str) -> PeerNodeRecord | None:
-        assert self._conn is not None
+    def get_peer(self, node_id: str, *, tenant_id: str | None = None) -> PeerNodeRecord | None:
+        eff_tenant = self._eff_tenant(tenant_id)
         with self._lock:
+            if self._storage is not None:
+                raw = self._storage.get_record("federation_peers", eff_tenant, str(node_id))
+                if raw is not None:
+                    return PeerNodeRecord.from_dict(raw)
+            assert self._conn is not None
             row = self._conn.execute(
                 "SELECT peer_json FROM federation_peers WHERE node_id = ?",
                 (str(node_id),),
             ).fetchone()
             if row is None:
                 return None
-            return PeerNodeRecord.from_dict(json.loads(str(row[0])))
+            rec = PeerNodeRecord.from_dict(json.loads(str(row[0])))
+            if is_tenant_scoped(tenant_id or self._tenant_id):
+                owner = self._peer_tenants.get(rec.node_id, "default")
+                enforce_tenant_access(owner, tenant_id or self._tenant_id, resource=f"federation_peer '{node_id}'")
+            return rec
 
-    def list_peers(self) -> list[PeerNodeRecord]:
-        assert self._conn is not None
+    def list_peers(self, *, tenant_id: str | None = None) -> list[PeerNodeRecord]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = self._eff_tenant(tenant_id)
         with self._lock:
+            if self._storage is not None:
+                records = [
+                    PeerNodeRecord.from_dict(r)
+                    for r in self._storage.list_records("federation_peers", eff_tenant)
+                ]
+                if records:
+                    records.sort(key=lambda p: p.node_id)
+                    return records
+            assert self._conn is not None
             rows = self._conn.execute(
                 "SELECT peer_json FROM federation_peers ORDER BY node_id ASC"
             ).fetchall()
-            return [PeerNodeRecord.from_dict(json.loads(str(r[0]))) for r in rows]
+            out = [PeerNodeRecord.from_dict(json.loads(str(r[0]))) for r in rows]
+            if scoped:
+                out = [p for p in out if self._peer_tenants.get(p.node_id, "default") == eff_tenant]
+            return out
 
-    def list_equivocations(self) -> list[EquivocationAlert]:
-        assert self._conn is not None
+    def list_equivocations(self, *, tenant_id: str | None = None) -> list[EquivocationAlert]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = self._eff_tenant(tenant_id)
         with self._lock:
+            if self._storage is not None:
+                alerts = [
+                    EquivocationAlert.from_dict(r)
+                    for r in self._storage.list_records("federation_equivocations", eff_tenant)
+                ]
+                if alerts:
+                    alerts.sort(key=lambda a: (a.detected_at_utc, a.alert_id))
+                    return alerts
+            assert self._conn is not None
             rows = self._conn.execute(
                 "SELECT alert_json FROM federation_equivocations ORDER BY detected_at_utc ASC, alert_id ASC"
             ).fetchall()
-            return [EquivocationAlert.from_dict(json.loads(str(r[0]))) for r in rows]
+            out = [EquivocationAlert.from_dict(json.loads(str(r[0]))) for r in rows]
+            if scoped:
+                out = [a for a in out if self._alert_tenants.get(a.alert_id, "default") == eff_tenant]
+            return out
 
-    def list_checkpoints(self, node_id: str | None = None) -> list[MerkleWitnessCheckpoint]:
-        assert self._conn is not None
+    def list_checkpoints(self, node_id: str | None = None, *, tenant_id: str | None = None) -> list[MerkleWitnessCheckpoint]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = self._eff_tenant(tenant_id)
         with self._lock:
             if node_id is not None:
-                return self._load_checkpoints_for_node(node_id)
+                return self._load_checkpoints_for_node(node_id, tenant_id=tenant_id)
+            if self._storage is not None:
+                chks = [
+                    MerkleWitnessCheckpoint.from_dict(r)
+                    for r in self._storage.list_records("federation_checkpoints", eff_tenant)
+                ]
+                if chks:
+                    chks.sort(key=lambda c: (c.node_id, c.sequence, c.ledger_height))
+                    return chks
+            assert self._conn is not None
             rows = self._conn.execute(
                 "SELECT checkpoint_json FROM federation_checkpoints ORDER BY node_id ASC, sequence ASC, ledger_height ASC"
             ).fetchall()
-            return [MerkleWitnessCheckpoint.from_dict(json.loads(str(r[0]))) for r in rows]
+            out = [MerkleWitnessCheckpoint.from_dict(json.loads(str(r[0]))) for r in rows]
+            if scoped:
+                out = [c for c in out if self._checkpoint_tenants.get(c.checkpoint_id, "default") == eff_tenant]
+            return out
 
     # -----------------------------------------------------------------------
     # Local SQLite Ledger Equivocation & Tamper Detection

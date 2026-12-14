@@ -30,6 +30,7 @@ from .engine import SemanticTrustEngine
 from .ledger import ReceiptLedger
 from .models import Principal, QueryRequest
 from .ossie_compiler import verify_attestation
+from .tenancy import is_tenant_scoped, resolve_effective_tenant_id
 from .warehouse import init_warehouse
 
 # ---------------------------------------------------------------------------
@@ -595,13 +596,24 @@ def verify_ledger_merkle_proof(proof: MerkleInclusionProof) -> bool:
 
 
 class ClaimRevocationList:
-    """Thread-safe Claim & Key Revocation List with optional SQLite persistence."""
+    """Thread-safe Claim & Key Revocation List with optional SQLite or shared HA StorageBackend persistence."""
 
-    def __init__(self, sqlite_path: Path | None = None) -> None:
+    _COLLECTION = "claim_crl"
+
+    def __init__(
+        self,
+        sqlite_path: Path | None = None,
+        *,
+        storage_backend: Any | None = None,
+        tenant_id: str | None = None,
+    ) -> None:
         self._lock = threading.RLock()
         self._sqlite_path = sqlite_path
+        self._storage = storage_backend
+        self._tenant_id = tenant_id
         self._conn: sqlite3.Connection | None = None
         self._entries: dict[str, dict[str, Any]] = {}
+        self._tenant_entries: dict[str, dict[str, dict[str, Any]]] = {}
 
         if sqlite_path is not None:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
@@ -624,7 +636,7 @@ class ClaimRevocationList:
                 "SELECT revocation_key, kind, target_id, issuer_org_id, reason, revoked_utc, revoked_by FROM claim_crl"
             ).fetchall()
             for r in rows:
-                self._entries[str(r[0])] = {
+                entry = {
                     "revocation_key": str(r[0]),
                     "kind": str(r[1]),
                     "target_id": str(r[2]),
@@ -632,13 +644,25 @@ class ClaimRevocationList:
                     "reason": str(r[4]),
                     "revoked_utc": str(r[5]),
                     "revoked_by": str(r[6]),
+                    "tenant_id": "default",
                 }
+                self._entries[str(r[0])] = entry
+                self._tenant_entries.setdefault("default", {})[str(r[0])] = entry
 
     def close(self) -> None:
         with self._lock:
             if self._conn is not None:
                 self._conn.close()
                 self._conn = None
+
+    def _sync_storage_tenant_locked(self, eff_tenant: str) -> dict[str, dict[str, Any]]:
+        bucket = self._tenant_entries.setdefault(eff_tenant, {})
+        if self._storage is not None:
+            for raw in self._storage.list_records(self._COLLECTION, eff_tenant):
+                rk = str(raw.get("revocation_key", ""))
+                if rk:
+                    bucket[rk] = dict(raw)
+        return bucket
 
     def _upsert_revocation(
         self,
@@ -648,10 +672,12 @@ class ClaimRevocationList:
         issuer_org_id: str,
         reason: str,
         revoked_by: str,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         target_norm = str(target_id).strip()
         if not target_norm:
             raise ValueError(f"{kind} id cannot be empty")
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         rev_key = f"{kind}:{target_norm}"
         entry = {
             "revocation_key": rev_key,
@@ -661,9 +687,14 @@ class ClaimRevocationList:
             "reason": str(reason),
             "revoked_utc": _utc_now_iso(),
             "revoked_by": str(revoked_by),
+            "tenant_id": eff_tenant,
         }
         with self._lock:
-            self._entries[rev_key] = entry
+            self._tenant_entries.setdefault(eff_tenant, {})[rev_key] = entry
+            if not is_tenant_scoped(tenant_id or self._tenant_id) or eff_tenant == "default":
+                self._entries[rev_key] = entry
+            if self._storage is not None:
+                self._storage.put_record(self._COLLECTION, eff_tenant, rev_key, entry)
             if self._conn is not None:
                 self._conn.execute(
                     """
@@ -695,6 +726,7 @@ class ClaimRevocationList:
         reason: str = "revoked_by_issuer",
         revoked_by: str = "issuer",
         issuer_org_id: str = "",
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         return self._upsert_revocation(
             kind="claim",
@@ -702,6 +734,7 @@ class ClaimRevocationList:
             issuer_org_id=issuer_org_id,
             reason=reason,
             revoked_by=revoked_by,
+            tenant_id=tenant_id,
         )
 
     def revoke_key(
@@ -711,6 +744,7 @@ class ClaimRevocationList:
         reason: str = "key_compromised",
         revoked_by: str = "issuer",
         issuer_org_id: str = "",
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         return self._upsert_revocation(
             kind="key",
@@ -718,28 +752,47 @@ class ClaimRevocationList:
             issuer_org_id=issuer_org_id,
             reason=reason,
             revoked_by=revoked_by,
+            tenant_id=tenant_id,
         )
 
-    def is_revoked(self, claim_id: str, key_id: str | None = None) -> tuple[bool, str | None]:
+    def is_revoked(
+        self,
+        claim_id: str,
+        key_id: str | None = None,
+        *,
+        tenant_id: str | None = None,
+    ) -> tuple[bool, str | None]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         with self._lock:
-            claim_entry = self._entries.get(f"claim:{claim_id}")
+            if scoped or self._storage is not None:
+                bucket = self._sync_storage_tenant_locked(eff_tenant)
+            else:
+                bucket = self._entries
+            claim_entry = bucket.get(f"claim:{claim_id}")
             if claim_entry is not None:
                 return True, f"Claim '{claim_id}' revoked: {claim_entry['reason']}"
             if key_id:
-                key_entry = self._entries.get(f"key:{key_id}")
+                key_entry = bucket.get(f"key:{key_id}")
                 if key_entry is not None:
                     return True, f"Issuer key '{key_id}' revoked: {key_entry['reason']}"
             return False, None
 
-    def list_revocations(self) -> list[dict[str, Any]]:
+    def list_revocations(self, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         with self._lock:
-            return [dict(self._entries[k]) for k in sorted(self._entries)]
+            if scoped or self._storage is not None:
+                bucket = self._sync_storage_tenant_locked(eff_tenant)
+            else:
+                bucket = self._entries
+            return [dict(bucket[k]) for k in sorted(bucket)]
 
-    def export_signed_crl(self, signer: Ed25519KeyPair) -> dict[str, Any]:
+    def export_signed_crl(self, signer: Ed25519KeyPair, *, tenant_id: str | None = None) -> dict[str, Any]:
         body = {
             "schema": EXCHANGE_CRL_SCHEMA,
             "exported_at_utc": _utc_now_iso(),
-            "revocations": self.list_revocations(),
+            "revocations": self.list_revocations(tenant_id=tenant_id),
         }
         sig = signer.sign(canonical_json_bytes(body))
         return {

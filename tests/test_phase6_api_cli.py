@@ -284,12 +284,12 @@ def test_studio_html_tab5_and_v6_metadata_surfaces(tmp_path: Path) -> None:
     for pat in _ZERO_CDN_RES:
         assert not pat.search(studio_html)
 
-    assert __version__ == "7.0.0"
-    assert MESH_VERSION == "7.0.0"
-    assert client.app.version == "7.0.0"  # type: ignore[union-attr]
+    assert __version__ == "8.0.0"
+    assert MESH_VERSION == "8.0.0"
+    assert client.app.version == "8.0.0"  # type: ignore[union-attr]
 
     pyproject_txt = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "7.0.0"' in pyproject_txt
+    assert 'version = "8.0.0"' in pyproject_txt
 
     docs_html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert "v6.0.0" in docs_html

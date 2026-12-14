@@ -57,7 +57,7 @@ from .streaming_guard import (
     verify_streaming_receipt,
 )
 
-__version__ = "7.0.0"
+__version__ = "8.0.0"
 
 __all__ = [
     "__version__",

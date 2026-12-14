@@ -36,6 +36,7 @@ from .models import OKFConcept, Principal
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import verify_attestation
 from .proof_exchange import ClaimRevocationList, scan_packet_for_leakage
+from .tenancy import resolve_effective_tenant_id
 
 # ---------------------------------------------------------------------------
 # Schema & Protocol Constants
@@ -347,6 +348,7 @@ class StreamGuardConfig:
     enforce_attestation: bool = True
     actuator_bounds: dict[str, Any] | None = None
     traceparent: str = ""
+    tenant_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.stream_id or not str(self.stream_id).strip():
@@ -494,9 +496,10 @@ class StreamingReceiptCheckpoint:
     signed_payload_sha256: str = ""
     ledger_receipt_index: int | None = None
     ledger_receipt_hash: str | None = None
+    tenant_id: str = ""
 
     def signing_body(self) -> dict[str, Any]:
-        return {
+        body: dict[str, Any] = {
             "schema": self.schema,
             "stream_id": self.stream_id,
             "stream_type": self.stream_type,
@@ -523,6 +526,9 @@ class StreamingReceiptCheckpoint:
             "signer_key_id": self.signer_key_id,
             "public_key_b64": self.public_key_b64,
         }
+        if self.tenant_id:
+            body["tenant_id"] = self.tenant_id
+        return body
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -570,6 +576,7 @@ class StreamingReceiptCheckpoint:
             ledger_receipt_hash=(
                 str(data["ledger_receipt_hash"]) if data.get("ledger_receipt_hash") is not None else None
             ),
+            tenant_id=str(data.get("tenant_id", "")),
         )
 
 
@@ -594,6 +601,7 @@ class StreamingSemanticGuard:
         signer: Ed25519KeyPair | None = None,
         telemetry: Any | None = None,
         catalog: dict[str, OKFConcept] | None = None,
+        tenant_id: str | None = None,
     ) -> None:
         self.config = config
         self.repo_root: Path | None = Path(repo_root).resolve() if repo_root is not None else None
@@ -601,6 +609,7 @@ class StreamingSemanticGuard:
         self.signer = signer if signer is not None else Ed25519KeyPair.generate(key_id="stp-streaming-guard")
         self.telemetry = telemetry
         self._static_catalog = catalog
+        self.tenant_id = resolve_effective_tenant_id(tenant_id or config.tenant_id)
 
         norm_tp, _ = normalize_traceparent(config.traceparent)
         self.traceparent = norm_tp
@@ -780,7 +789,11 @@ class StreamingSemanticGuard:
 
         # 2. Check ClaimRevocationList on stream/signer directly
         if self.config.claim_crl is not None:
-            revoked, rev_msg = self.config.claim_crl.is_revoked(self.config.stream_id, key_id=self.signer.key_id)
+            revoked, rev_msg = self.config.claim_crl.is_revoked(
+                self.config.stream_id,
+                key_id=self.signer.key_id,
+                tenant_id=self.tenant_id if self.config.tenant_id else None,
+            )
             if revoked:
                 return False, "ABORTED_REVOKED", f"CRL_REVOKED: {rev_msg}"
 
@@ -804,17 +817,28 @@ class StreamingSemanticGuard:
                 trusted_roots = mgr.trusted_root_public_keys
 
         if self.config.claim_crl is not None:
+            eff_tid = self.tenant_id if self.config.tenant_id else None
             for tok in tokens:
-                is_rev, rev_msg = self.config.claim_crl.is_revoked(tok.token_id, key_id=tok.delegator_key_id)
+                is_rev, rev_msg = self.config.claim_crl.is_revoked(
+                    tok.token_id,
+                    key_id=tok.delegator_key_id,
+                    tenant_id=eff_tid,
+                )
                 if is_rev:
                     revoked_ids.add(tok.token_id)
                     return False, "ABORTED_REVOKED", f"CRL_REVOKED: {rev_msg}"
                 if tok.parent_token_id:
-                    p_rev, p_msg = self.config.claim_crl.is_revoked(tok.parent_token_id)
+                    p_rev, p_msg = self.config.claim_crl.is_revoked(
+                        tok.parent_token_id,
+                        tenant_id=eff_tid,
+                    )
                     if p_rev:
                         revoked_ids.add(tok.parent_token_id)
                         return False, "ABORTED_REVOKED", f"CRL_REVOKED: {p_msg}"
-                r_rev, r_msg = self.config.claim_crl.is_revoked(tok.root_token_id)
+                r_rev, r_msg = self.config.claim_crl.is_revoked(
+                    tok.root_token_id,
+                    tenant_id=eff_tid,
+                )
                 if r_rev:
                     revoked_ids.add(tok.root_token_id)
                     return False, "ABORTED_REVOKED", f"CRL_REVOKED: {r_msg}"
@@ -1539,6 +1563,7 @@ class StreamingSemanticGuard:
                 public_key_b64=_b64_encode(self.signer.public_key),
                 signature_b64="",
                 signed_payload_sha256="",
+                tenant_id=self.tenant_id,
             )
 
             signed_bytes = canonical_json_bytes(checkpoint.signing_body())
@@ -1554,6 +1579,7 @@ class StreamingSemanticGuard:
                 "principal_user": checkpoint.principal_user,
                 "principal_role": checkpoint.principal_role,
                 "principal_org": checkpoint.principal_org,
+                "tenant_id": self.tenant_id,
                 "concept_id": checkpoint.concept_id,
                 "execution_boundary": checkpoint.execution_boundary,
                 "traceparent": checkpoint.traceparent,
@@ -1576,7 +1602,7 @@ class StreamingSemanticGuard:
             if leak_err is not None:
                 raise RuntimeError(f"ZERO_LEAKAGE_INVARIANT_FAILED: {leak_err}")
 
-            ledger_idx, ledger_hash = self.ledger.append(ledger_payload)
+            ledger_idx, ledger_hash = self.ledger.append(ledger_payload, tenant_id=self.tenant_id)
             checkpoint.ledger_receipt_index = ledger_idx
             checkpoint.ledger_receipt_hash = ledger_hash
 

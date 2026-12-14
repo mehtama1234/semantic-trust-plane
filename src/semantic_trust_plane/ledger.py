@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .crypto_provenance import (
     CosignAttestor,
@@ -16,6 +16,18 @@ from .crypto_provenance import (
     canonical_json_bytes,
     sha256_hex,
 )
+
+if TYPE_CHECKING:
+    from .storage.base import StorageBackend
+
+
+def _safe_get_current_tenant() -> Any | None:
+    try:
+        from .tenancy import get_current_tenant
+
+        return get_current_tenant()
+    except Exception:
+        return None
 
 
 def _extract_attestation_digests(
@@ -68,14 +80,29 @@ def _extract_attestation_digests(
 
 
 class ReceiptLedger:
-    """Thread-safe append-only SHA-256 hash-chained receipt ledger with JSONL or SQLite persistence."""
+    """Thread-safe append-only SHA-256 hash-chained receipt ledger with JSONL, SQLite, or StorageBackend persistence."""
 
-    def __init__(self, path: Path | None = None, *, sqlite_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        path: Path | None = None,
+        *,
+        sqlite_path: Path | None = None,
+        storage_backend: StorageBackend | None = None,
+        tenant_id: str = "default",
+        isolate_tenants: bool = False,
+    ) -> None:
         self._lock = threading.Lock()
         self._path = path
         self._sqlite_path = sqlite_path
+        self._storage_backend = storage_backend
+        self._tenant_id = (tenant_id or "default").strip() or "default"
+        self._isolate_tenants = bool(isolate_tenants or storage_backend is not None)
         self._conn: sqlite3.Connection | None = None
         self._entries: list[dict[str, Any]] = []
+        self._tenant_entries: dict[str, list[dict[str, Any]]] = {}
+
+        if self._storage_backend is not None:
+            return
 
         if sqlite_path is not None:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +137,20 @@ class ReceiptLedger:
                 if line.strip():
                     self._entries.append(json.loads(line))
 
+    def _resolve_tenant_id(self, tenant_id: str | None = None) -> str:
+        if tenant_id:
+            return tenant_id.strip() or self._tenant_id
+        ctx = _safe_get_current_tenant()
+        if ctx is not None and getattr(ctx, "tenant_id", None):
+            if self._storage_backend is not None or self._isolate_tenants:
+                return str(ctx.tenant_id)
+        return self._tenant_id
+
+    def _entries_ref_locked(self, effective_tenant: str) -> list[dict[str, Any]]:
+        if not self._isolate_tenants or effective_tenant == "default":
+            return self._entries
+        return self._tenant_entries.setdefault(effective_tenant, [])
+
     def close(self) -> None:
         with self._lock:
             if self._conn is not None:
@@ -118,14 +159,23 @@ class ReceiptLedger:
 
     @property
     def entries(self) -> list[dict[str, Any]]:
+        eff = self._resolve_tenant_id(None)
+        if self._storage_backend is not None:
+            return self._storage_backend.list_receipts(eff)
         with self._lock:
-            return list(self._entries)
+            return list(self._entries_ref_locked(eff))
 
-    def append(self, payload: dict[str, Any]) -> tuple[int, str]:
+    def append(self, payload: dict[str, Any], *, tenant_id: str | None = None) -> tuple[int, str]:
+        eff = self._resolve_tenant_id(tenant_id)
+        if self._storage_backend is not None:
+            entry = self._storage_backend.append_receipt(eff, payload)
+            return int(entry["index"]), str(entry["entry_hash"])
+
         with self._lock:
-            index = len(self._entries)
-            prev_hash = self._entries[-1]["entry_hash"] if self._entries else "GENESIS"
-            record = {
+            target = self._entries_ref_locked(eff)
+            index = len(target)
+            prev_hash = target[-1]["entry_hash"] if target else "GENESIS"
+            record: dict[str, Any] = {
                 "index": index,
                 "timestamp_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
                 "prev_hash": prev_hash,
@@ -134,9 +184,11 @@ class ReceiptLedger:
             canonical = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
             entry_hash = hashlib.sha256(canonical).hexdigest()
             record["entry_hash"] = entry_hash
-            self._entries.append(record)
+            if self._isolate_tenants:
+                record["tenant_id"] = eff
+            target.append(record)
 
-            if self._conn is not None:
+            if self._conn is not None and target is self._entries:
                 self._conn.execute(
                     "INSERT INTO receipt_ledger (idx, timestamp_utc, prev_hash, payload_json, entry_hash) VALUES (?, ?, ?, ?, ?)",
                     (
@@ -148,16 +200,17 @@ class ReceiptLedger:
                     ),
                 )
                 self._conn.commit()
-            elif self._path:
+            elif self._path and target is self._entries:
                 self._path.parent.mkdir(parents=True, exist_ok=True)
                 with self._path.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(record, sort_keys=True) + "\n")
 
             return index, entry_hash
 
-    def _verify_chain_locked(self) -> tuple[bool, str]:
+    @staticmethod
+    def _verify_entries(entries_list: list[dict[str, Any]]) -> tuple[bool, str]:
         expected_prev = "GENESIS"
-        for i, entry in enumerate(self._entries):
+        for i, entry in enumerate(entries_list):
             if entry.get("index") != i:
                 return False, f"Index mismatch at position {i}"
             if entry.get("prev_hash") != expected_prev:
@@ -173,16 +226,21 @@ class ReceiptLedger:
             if entry.get("entry_hash") != recomputed:
                 return False, f"Tampered entry detected at index {i}"
             expected_prev = recomputed
-        return True, f"Verified {len(self._entries)} chained receipt(s) with zero tampering."
+        return True, f"Verified {len(entries_list)} chained receipt(s) with zero tampering."
 
-    def verify_chain(self) -> tuple[bool, str]:
+    def verify_chain(self, *, tenant_id: str | None = None) -> tuple[bool, str]:
+        eff = self._resolve_tenant_id(tenant_id)
+        if self._storage_backend is not None:
+            entries_list = self._storage_backend.list_receipts(eff)
+            return self._verify_entries(entries_list)
         with self._lock:
-            return self._verify_chain_locked()
+            return self._verify_entries(self._entries_ref_locked(eff))
 
-    def _compute_merkle_root_locked(self) -> str:
-        if not self._entries:
+    @staticmethod
+    def _merkle_root_from_entries(entries_list: list[dict[str, Any]]) -> str:
+        if not entries_list:
             return hashlib.sha256(b"EMPTY_LEDGER").hexdigest()
-        level = [str(e["entry_hash"]) for e in self._entries]
+        level = [str(e["entry_hash"]) for e in entries_list]
         while len(level) > 1:
             if len(level) % 2 == 1:
                 level.append(level[-1])
@@ -193,10 +251,14 @@ class ReceiptLedger:
             level = next_level
         return level[0]
 
-    def compute_merkle_root(self) -> str:
+    def compute_merkle_root(self, *, tenant_id: str | None = None) -> str:
         """Compute SHA-256 binary Merkle root over all chained receipt hashes."""
+        eff = self._resolve_tenant_id(tenant_id)
+        if self._storage_backend is not None:
+            entries_list = self._storage_backend.list_receipts(eff)
+            return self._merkle_root_from_entries(entries_list)
         with self._lock:
-            return self._compute_merkle_root_locked()
+            return self._merkle_root_from_entries(self._entries_ref_locked(eff))
 
     def export_audit_bundle(
         self,
@@ -206,12 +268,19 @@ class ReceiptLedger:
         cosign_attestor: CosignAttestor | None = None,
         tee_attestor: TEEAttestor | None = None,
         okf_attestations: list[dict[str, str]] | None = None,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         """Export an offline-verifiable audit bundle with SHA-256 chain, Merkle root, and optional provenance."""
-        with self._lock:
-            ok, msg = self._verify_chain_locked()
-            entries_snapshot = list(self._entries)
-            merkle_root = self._compute_merkle_root_locked()
+        eff = self._resolve_tenant_id(tenant_id)
+        if self._storage_backend is not None:
+            entries_snapshot = self._storage_backend.list_receipts(eff)
+            ok, msg = self._verify_entries(entries_snapshot)
+            merkle_root = self._merkle_root_from_entries(entries_snapshot)
+        else:
+            with self._lock:
+                entries_snapshot = list(self._entries_ref_locked(eff))
+                ok, msg = self._verify_entries(entries_snapshot)
+                merkle_root = self._merkle_root_from_entries(entries_snapshot)
 
         bundle: dict[str, Any] = {
             "schema": "semantic-trust-plane.audit-bundle.v1",
@@ -222,6 +291,8 @@ class ReceiptLedger:
             "merkle_root": merkle_root,
             "entries": entries_snapshot,
         }
+        if self._storage_backend is not None or self._isolate_tenants or eff != "default":
+            bundle["tenant_id"] = eff
 
         if signer is not None or cosign_attestor is not None or tee_attestor is not None:
             att_list, okf_shas, ossie_shas = _extract_attestation_digests(

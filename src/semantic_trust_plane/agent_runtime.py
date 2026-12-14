@@ -27,6 +27,7 @@ from .engine import SemanticTrustEngine
 from .ledger import ReceiptLedger
 from .models import DecisionStatus, Principal, QueryDecision, QueryRequest
 from .nl_router import resolve_nl_question
+from .tenancy import enforce_tenant_access, is_tenant_scoped, resolve_effective_tenant_id
 from .warehouse import init_warehouse
 
 PlaneName = Literal[
@@ -462,6 +463,7 @@ class GovernedAgentSession:
     delegation_token_id: str | None = None
     created_utc: str = field(default_factory=_utc_now_iso)
     updated_utc: str = field(default_factory=_utc_now_iso)
+    tenant_id: str = "default"
 
     @property
     def merkle_root(self) -> str:
@@ -510,6 +512,7 @@ class GovernedAgentSession:
             "merkle_root": self.merkle_root,
             "created_utc": self.created_utc,
             "updated_utc": self.updated_utc,
+            "tenant_id": self.tenant_id,
         }
 
 
@@ -654,6 +657,8 @@ class SessionRuntimeManager:
         authority_resolver: Callable[[str, Principal], Principal | None] | None = None,
         federated_knowledge: Any | None = None,
         delegation_manager: DelegationManager | None = None,
+        storage_backend: Any | None = None,
+        tenant_id: str | None = None,
     ) -> None:
         if engine is None:
             resolved_root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
@@ -678,6 +683,8 @@ class SessionRuntimeManager:
             else DelegationManager(ledger=effective_ledger, telemetry=engine.telemetry)
         )
         self._sqlite_path = sqlite_path
+        self._storage = storage_backend
+        self._tenant_id = tenant_id
         self._lock = threading.RLock()
         self._sessions: dict[str, GovernedAgentSession] = {}
         self._revocations: dict[str, dict[str, Any]] = {}
@@ -868,10 +875,68 @@ class SessionRuntimeManager:
             )
             self._sessions[sid] = session
 
+    @staticmethod
+    def _session_to_storage_doc(session: GovernedAgentSession) -> dict[str, Any]:
+        doc = session.to_dict(redact_authoritative=False)
+        doc["proposal_seq"] = session.proposal_seq
+        doc["suppressed_dedupe_keys"] = sorted(session._suppressed_dedupe_keys)
+        return doc
+
+    @staticmethod
+    def _session_from_storage_doc(data: dict[str, Any]) -> GovernedAgentSession:
+        planes: dict[PlaneName, MemoryPlaneState] = {}
+        raw_planes = data.get("planes") or {}
+        for pname in PLANE_NAMES:
+            pdata = raw_planes.get(pname) or {}
+            planes[pname] = MemoryPlaneState(
+                plane=pname,
+                policy=PLANE_POLICIES[pname],
+                data=copy.deepcopy(dict(pdata.get("data") or {})),
+                entries=copy.deepcopy(list(pdata.get("entries") or [])),
+                updated_utc=str(pdata.get("updated_utc") or _utc_now_iso()),
+            )
+        proposals: dict[str, SessionProposal] = {}
+        for raw_p in data.get("proposals") or []:
+            prop = SessionProposal.from_dict(raw_p)
+            proposals[prop.proposal_id] = prop
+        return GovernedAgentSession(
+            session_id=str(data["session_id"]),
+            traceparent=str(data["traceparent"]),
+            traceparent_normalized=bool(data.get("traceparent_normalized", False)),
+            principal=Principal(**dict(data["principal"])),
+            initial_principal=Principal(**dict(data["initial_principal"])),
+            planes=planes,
+            attention_budget=AttentionBudget.from_dict(dict(data.get("attention_budget") or {})),
+            turn_count=int(data.get("turn_count", 0)),
+            revoked=bool(data.get("revoked", False)),
+            revocation_reason=data.get("revocation_reason"),
+            revocation_details=copy.deepcopy(data.get("revocation_details")),
+            last_authority_status=data.get("last_authority_status", "VERIFIED"),
+            last_authority_checks=list(data.get("last_authority_checks") or []),
+            proposals=proposals,
+            proposal_seq=int(data.get("proposal_seq", len(proposals))),
+            _suppressed_dedupe_keys=set(data.get("suppressed_dedupe_keys") or []),
+            concepts_accessed=list(data.get("concepts_accessed") or []),
+            okf_sha256s=list(data.get("okf_sha256s") or []),
+            ossie_sha256s=list(data.get("ossie_sha256s") or []),
+            delegation_chain=copy.deepcopy(list(data.get("delegation_chain") or [])),
+            delegation_token_id=data.get("delegation_token_id"),
+            created_utc=str(data.get("created_utc") or _utc_now_iso()),
+            updated_utc=str(data.get("updated_utc") or _utc_now_iso()),
+            tenant_id=str(data.get("tenant_id", "default")),
+        )
+
     def _persist_session(self, session: GovernedAgentSession) -> None:
+        session.updated_utc = _utc_now_iso()
+        if self._storage is not None:
+            self._storage.put_record(
+                "sessions",
+                session.tenant_id,
+                session.session_id,
+                self._session_to_storage_doc(session),
+            )
         if self._conn is None:
             return
-        session.updated_utc = _utc_now_iso()
         self._conn.execute(
             """
             INSERT INTO sessions (
@@ -978,6 +1043,13 @@ class SessionRuntimeManager:
         self._conn.commit()
 
     def _persist_revocation(self, rev_key: str, rule: dict[str, Any]) -> None:
+        if self._storage is not None:
+            self._storage.put_record(
+                "session_revocations",
+                str(rule.get("tenant_id", "default")),
+                rev_key,
+                copy.deepcopy(rule),
+            )
         if self._conn is None:
             return
         self._conn.execute(
@@ -1120,17 +1192,48 @@ class SessionRuntimeManager:
         session: GovernedAgentSession,
         principal: Principal,
     ) -> tuple[bool, str | None, dict[str, Any] | None]:
+        if self._storage is not None:
+            for raw in self._storage.list_records("session_revocations", session.tenant_id):
+                rkey = str(raw.get("revocation_key", ""))
+                if rkey:
+                    self._revocations[rkey] = copy.deepcopy(raw)
         for rule in self._revocations.values():
+            rule_tid = rule.get("tenant_id")
+            if rule_tid is not None and str(rule_tid) != session.tenant_id:
+                continue
             if self._rule_matches(rule, session.session_id, principal):
                 return True, str(rule.get("reason", "revoked_mid_session")), rule
         if session.revoked:
             return True, session.revocation_reason or "revoked_mid_session", session.revocation_details
         return False, None, None
 
-    def _require_session(self, session_id: str) -> GovernedAgentSession:
+    def _require_session(
+        self,
+        session_id: str,
+        *,
+        tenant_id: str | None = None,
+    ) -> GovernedAgentSession:
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
+        if self._storage is not None:
+            raw = self._storage.get_record("sessions", eff_tenant, session_id)
+            if raw is not None:
+                sess = self._session_from_storage_doc(raw)
+                self._sessions[session_id] = sess
+                enforce_tenant_access(
+                    sess.tenant_id,
+                    tenant_id or self._tenant_id,
+                    resource=f"session '{session_id}'",
+                )
+                return sess
         if session_id not in self._sessions:
             raise KeyError(f"Unknown session_id: {session_id}")
-        return self._sessions[session_id]
+        sess = self._sessions[session_id]
+        enforce_tenant_access(
+            sess.tenant_id,
+            tenant_id or self._tenant_id,
+            resource=f"session '{session_id}'",
+        )
+        return sess
 
     def _prune_team_work_state_ttl(self, session: GovernedAgentSession) -> None:
         plane = session.planes["team_work_state"]
@@ -1168,6 +1271,7 @@ class SessionRuntimeManager:
         traceparent: str | None = None,
         session_id: str | None = None,
         delegation_chain: Sequence[DelegationToken | dict[str, Any]] | list[dict[str, Any]] | str | None = None,
+        tenant_id: str | None = None,
     ) -> GovernedAgentSession:
         if principal is None:
             if not user_id or not role or not org_id:
@@ -1199,6 +1303,7 @@ class SessionRuntimeManager:
             max_proposals_per_session=int(attention_budget_max),
             max_proposals_per_turn=int(max_proposals_per_turn),
         )
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         now = _utc_now_iso()
 
         with self._lock:
@@ -1255,6 +1360,7 @@ class SessionRuntimeManager:
                 delegation_token_id=bound_token_id,
                 created_utc=now,
                 updated_utc=now,
+                tenant_id=eff_tenant,
             )
 
             is_revoked, rev_reason, rev_details = self._check_revocation(session, principal)
@@ -1289,9 +1395,9 @@ class SessionRuntimeManager:
             self._persist_session(session)
             return session
 
-    def get_session_object(self, session_id: str) -> GovernedAgentSession:
+    def get_session_object(self, session_id: str, *, tenant_id: str | None = None) -> GovernedAgentSession:
         with self._lock:
-            return self._require_session(session_id)
+            return self._require_session(session_id, tenant_id=tenant_id)
 
     def _is_authoritative_plane_redacted(
         self,
@@ -1332,9 +1438,15 @@ class SessionRuntimeManager:
             return True, "DENIED_UNAUTHORIZED_CONCEPT", denied_concepts
         return False, None, set()
 
-    def get_session(self, session_id: str, *, principal: Principal | None = None) -> dict[str, Any]:
+    def get_session(
+        self,
+        session_id: str,
+        *,
+        principal: Principal | None = None,
+        tenant_id: str | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             self._prune_team_work_state_ttl(session)
             redact, reason, denied_concepts = self._is_authoritative_plane_redacted(session, principal)
             if redact and not denied_concepts:
@@ -1347,9 +1459,20 @@ class SessionRuntimeManager:
                 ].to_dict(redact_entries=True, redaction_reason=reason)
             return result
 
-    def list_sessions(self) -> list[dict[str, Any]]:
+    def list_sessions(self, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         with self._lock:
-            return [self.get_session(sid) for sid in sorted(self._sessions)]
+            if self._storage is not None:
+                for raw in self._storage.list_records("sessions", eff_tenant):
+                    sess = self._session_from_storage_doc(raw)
+                    self._sessions[sess.session_id] = sess
+            sids = sorted(
+                sid
+                for sid, sess in self._sessions.items()
+                if not scoped or sess.tenant_id == eff_tenant
+            )
+            return [self.get_session(sid, tenant_id=eff_tenant if scoped else None) for sid in sids]
 
     def read_plane(
         self,
@@ -1357,11 +1480,12 @@ class SessionRuntimeManager:
         plane_name: PlaneName,
         *,
         principal: Principal | None = None,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         if plane_name not in PLANE_POLICIES:
             raise ValueError(f"Unknown memory plane: {plane_name}")
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             if plane_name == "team_work_state":
                 self._prune_team_work_state_ttl(session)
                 return session.planes[plane_name].to_dict()
@@ -1378,6 +1502,8 @@ class SessionRuntimeManager:
         session_id: str,
         plane_name: PlaneName,
         data: dict[str, Any],
+        *,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         if plane_name not in PLANE_POLICIES:
             raise ValueError(f"Unknown memory plane: {plane_name}")
@@ -1393,7 +1519,7 @@ class SessionRuntimeManager:
             raise ValueError("Plane write payload must be a JSON object/dict.")
 
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             plane = session.planes[plane_name]
             if plane_name == "team_work_state":
                 self._prune_team_work_state_ttl(session)
@@ -1427,7 +1553,13 @@ class SessionRuntimeManager:
             self._persist_session(session)
             return plane.to_dict()
 
-    def clear_plane(self, session_id: str, plane_name: PlaneName) -> dict[str, Any]:
+    def clear_plane(
+        self,
+        session_id: str,
+        plane_name: PlaneName,
+        *,
+        tenant_id: str | None = None,
+    ) -> dict[str, Any]:
         if plane_name not in PLANE_POLICIES:
             raise ValueError(f"Unknown memory plane: {plane_name}")
         if plane_name == "authoritative_business_records":
@@ -1440,7 +1572,7 @@ class SessionRuntimeManager:
             )
 
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             plane = session.planes[plane_name]
             plane.data = {}
             plane.updated_utc = _utc_now_iso()
@@ -1458,10 +1590,10 @@ class SessionRuntimeManager:
             self._persist_session(session)
             return plane.to_dict()
 
-    def evict_cache(self, session_id: str) -> dict[str, Any]:
+    def evict_cache(self, session_id: str, *, tenant_id: str | None = None) -> dict[str, Any]:
         """Internal non-HTTP helper to drop local authoritative read-cache snapshots without mutating domain state."""
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             auth_plane = session.planes["authoritative_business_records"]
             evicted_count = len(auth_plane.entries)
             auth_plane.entries = []
@@ -1493,9 +1625,10 @@ class SessionRuntimeManager:
         role: str | None = None,
         org_id: str | None = None,
         reason: str = "revoked_mid_session",
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             now = _utc_now_iso()
             rule_id = (
                 f"session:{session_id}"
@@ -1506,6 +1639,7 @@ class SessionRuntimeManager:
                 "revocation_key": rule_id,
                 "scope": "session",
                 "session_id": session_id,
+                "tenant_id": session.tenant_id,
                 "user_id": user_id,
                 "role": role,
                 "org_id": org_id,
@@ -1554,16 +1688,20 @@ class SessionRuntimeManager:
         role: str | None = None,
         org_id: str | None = None,
         reason: str = "revoked_globally",
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         if user_id is None and role is None and org_id is None:
             raise ValueError("revoke_global requires at least one of user_id, role, or org_id.")
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         with self._lock:
             now = _utc_now_iso()
-            rule_id = f"global:user={user_id or '*'}:role={role or '*'}:org={org_id or '*'}"
+            rule_id = f"global:{eff_tenant}:user={user_id or '*'}:role={role or '*'}:org={org_id or '*'}"
             rule = {
                 "revocation_key": rule_id,
                 "scope": "global",
                 "session_id": None,
+                "tenant_id": eff_tenant,
                 "user_id": user_id,
                 "role": role,
                 "org_id": org_id,
@@ -1576,6 +1714,8 @@ class SessionRuntimeManager:
             affected_sessions: list[str] = []
             last_receipt_hash: str | None = None
             for session in self._sessions.values():
+                if scoped and session.tenant_id != eff_tenant:
+                    continue
                 if self._rule_matches(rule, session.session_id, session.principal):
                     affected_sessions.append(session.session_id)
                     session.revoked = True
@@ -1641,9 +1781,10 @@ class SessionRuntimeManager:
         traceparent: str | None = None,
         delegation_chain: Sequence[DelegationToken | dict[str, Any]] | list[dict[str, Any]] | str | None = None,
         required_boundary: str | None = None,
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             if traceparent is not None:
                 turn_tp, tp_norm = normalize_traceparent(traceparent)
             else:
@@ -2149,9 +2290,10 @@ class SessionRuntimeManager:
         inferences: list[str] | tuple[str, ...] = (),
         next_safe_step: str = "Review attested metrics and confirm before taking external action.",
         target_scope: str = "",
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             budget = session.attention_budget
 
             is_revoked, rev_reason, _ = self._check_revocation(session, session.principal)
@@ -2383,6 +2525,7 @@ class SessionRuntimeManager:
         note: str = "",
         defer_turns: int = 1,
         scope: Literal["signal", "session"] = "signal",
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         if action not in {"correct", "dismiss", "defer", "stop"}:
             raise ValueError(f"Unsupported proposal control action: {action!r}")
@@ -2390,7 +2533,7 @@ class SessionRuntimeManager:
             raise ValueError(f"Unsupported stop scope: {scope!r}")
 
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             if proposal_id not in session.proposals:
                 raise KeyError(f"Unknown proposal_id: {proposal_id}")
             proposal = session.proposals[proposal_id]
@@ -2522,9 +2665,9 @@ class SessionRuntimeManager:
                 "ledger_receipt_hash": ledger_hash,
             }
 
-    def export_session_receipts(self, session_id: str) -> dict[str, Any]:
+    def export_session_receipts(self, session_id: str, *, tenant_id: str | None = None) -> dict[str, Any]:
         with self._lock:
-            session = self._require_session(session_id)
+            session = self._require_session(session_id, tenant_id=tenant_id)
             receipts = copy.deepcopy(session.planes["tamper_evident_receipts"].entries)
             merkle_root = _compute_merkle_root([str(r["entry_hash"]) for r in receipts])
 

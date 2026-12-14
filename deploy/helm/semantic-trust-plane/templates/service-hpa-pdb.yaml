@@ -20,6 +20,7 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: semantic-trust-plane
+{{- if .Values.autoscaling.enabled }}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -39,3 +40,4 @@ spec:
         target:
           type: Utilization
           averageUtilization: {{ .Values.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

@@ -20,3 +20,23 @@ groups:
         annotations:
           summary: "Elevated RBAC/RLS/PII/Epistemic Denials on {{ $labels.concept_id }}"
           description: "10+ policy denials in 5 minutes — investigate possible prompt injection, RLS bypass probing, or misconfigured caller role."
+
+      - alert: SemanticTrustPlaneHighP99Latency
+        expr: semantic_trust_request_latency_quantile{quantile="0.99"} > 500
+        for: 2m
+        labels:
+          severity: warning
+          plane: semantic-trust-plane
+        annotations:
+          summary: "High p99 HTTP latency ({{ $value }} ms)"
+          description: "p99 request latency exceeded 500ms for 2 minutes; inspect storage pool and Redis coordinator health."
+
+      - alert: SemanticTrustPlaneActiveStreamsSaturation
+        expr: semantic_trust_active_streams > 100
+        for: 1m
+        labels:
+          severity: warning
+          plane: semantic-trust-plane
+        annotations:
+          summary: "High active SSE stream count ({{ $value }})"
+          description: "More than 100 concurrent StreamingSemanticGuard SSE streams active on a single replica."

@@ -275,6 +275,21 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("graph", help="Emit OKF -> SHA-256 -> Ossie -> Table lineage graph (JSON + Mermaid)")
     sub.add_parser("preflight", help="Run 6-gate deterministic production readiness preflight check")
 
+    doc_p = sub.add_parser("doctor", help="Run production readiness and deployment diagnostics")
+    doc_p.add_argument(
+        "--production",
+        action="store_true",
+        help="Fail with exit code 1 if development defaults (auth disabled, dev secrets, memory DB) are active",
+    )
+
+    oa_p = sub.add_parser("openapi", help="Export frozen OpenAPI 3.1 contract JSON")
+    oa_p.add_argument(
+        "--out",
+        type=Path,
+        default=Path("docs/openapi.json"),
+        help="Output path for OpenAPI 3.1 JSON (default: docs/openapi.json)",
+    )
+
     diff_p = sub.add_parser("diff", help="Compute governance-aware semantic diff between two Apache Ossie YAML files")
     diff_p.add_argument("baseline", type=Path)
     diff_p.add_argument("candidate", type=Path)
@@ -737,6 +752,188 @@ def main(argv: list[str] | None = None) -> int:
         rep = run_production_preflight(args.repo_root)
         print(json.dumps(asdict(rep), indent=2))
         return 0 if rep.passed else 1
+
+    if args.command == "doctor":
+        root = args.repo_root.resolve()
+        prod = bool(args.production)
+        checks: list[dict[str, object]] = []
+
+        # 1. Python >= 3.11
+        py_ok = sys.version_info >= (3, 11)
+        checks.append(
+            {
+                "check": "python_version",
+                "passed": py_ok,
+                "required_in_production": True,
+                "detail": f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+            }
+        )
+
+        # 2. OKF <-> Ossie zero-drift check
+        conn = init_warehouse(":memory:")
+        try:
+            eng = SemanticTrustEngine(root, conn)
+            att = eng.verify_all_attestations()
+        finally:
+            conn.close()
+        att_ok = len(att) > 0 and all(a.verified for a in att)
+        checks.append(
+            {
+                "check": "okf_ossie_zero_drift",
+                "passed": att_ok,
+                "required_in_production": True,
+                "detail": f"{sum(1 for a in att if a.verified)}/{len(att)} OKF<->Ossie attestations verified",
+            }
+        )
+
+        # 3. Auth enforced
+        auth_env = os.getenv("SEMANTIC_AUTH_ENFORCED", "0").strip()
+        auth_ok = auth_env == "1"
+        checks.append(
+            {
+                "check": "auth_enforced",
+                "passed": auth_ok if prod else True,
+                "active": auth_ok,
+                "required_in_production": True,
+                "detail": f"SEMANTIC_AUTH_ENFORCED={auth_env!r}",
+            }
+        )
+
+        # 4. Non-default JWT secret
+        jwt_secret = os.getenv("SEMANTIC_JWT_SECRET", "").strip()
+        jwt_ok = bool(jwt_secret) and jwt_secret != "semantic-trust-plane-dev-jwt-secret" and len(jwt_secret) >= 16
+        checks.append(
+            {
+                "check": "jwt_secret_non_default",
+                "passed": jwt_ok if prod else True,
+                "active": jwt_ok,
+                "required_in_production": True,
+                "detail": "Custom JWT secret configured" if jwt_ok else "Default or missing SEMANTIC_JWT_SECRET",
+            }
+        )
+
+        # 5. Storage backend (Postgres or file-backed SQLite WAL)
+        pg_dsn = (os.getenv("SEMANTIC_STORAGE_DSN") or os.getenv("SEMANTIC_POSTGRES_DSN") or "").strip()
+        receipt_db_env = os.getenv("SEMANTIC_RECEIPT_DB", "").strip()
+        if pg_dsn:
+            storage_mode = "postgres"
+            storage_ok = True
+        elif receipt_db_env and receipt_db_env != ":memory:":
+            storage_mode = "sqlite_wal"
+            storage_ok = True
+        else:
+            storage_mode = "memory_default"
+            storage_ok = False
+        checks.append(
+            {
+                "check": "storage_backend",
+                "passed": storage_ok if prod else True,
+                "mode": storage_mode,
+                "required_in_production": True,
+                "detail": f"Storage mode={storage_mode}",
+            }
+        )
+
+        # 6. Distributed coordinator (Redis or InMemory)
+        redis_url = (os.getenv("SEMANTIC_REDIS_URL") or os.getenv("REDIS_URL") or "").strip()
+        coord_mode = "redis" if redis_url else "in_memory"
+        coord_ok = bool(redis_url) or os.getenv("SEMANTIC_COORDINATOR", "").strip().lower() == "in_memory"
+        checks.append(
+            {
+                "check": "coordinator",
+                "passed": coord_ok if prod else True,
+                "mode": coord_mode,
+                "required_in_production": True,
+                "detail": f"Coordinator mode={coord_mode}",
+            }
+        )
+
+        # 7. KMS configuration
+        kms_provider = os.getenv("SEMANTIC_KMS_PROVIDER", "local").strip().lower() or "local"
+        kms_master = os.getenv("SEMANTIC_KMS_MASTER_KEY", "").strip()
+        if kms_provider in {"aws", "gcp", "vault"}:
+            kms_ok = True
+        else:
+            kms_ok = bool(kms_master) and kms_master != "semantic-trust-plane-dev-kms-master-key"
+        checks.append(
+            {
+                "check": "kms_configuration",
+                "passed": kms_ok if prod else True,
+                "provider": kms_provider,
+                "required_in_production": True,
+                "detail": f"KMS provider={kms_provider}, configured={kms_ok}",
+            }
+        )
+
+        # 8. OpenAPI contract sync
+        openapi_path = root / "docs" / "openapi.json"
+        openapi_ok = False
+        openapi_detail = "docs/openapi.json missing"
+        if openapi_path.is_file():
+            try:
+                oa_doc = json.loads(openapi_path.read_text(encoding="utf-8"))
+                ver = str(oa_doc.get("openapi", ""))
+                openapi_ok = ver.startswith("3.1") and isinstance(oa_doc.get("paths"), dict) and len(oa_doc["paths"]) > 0
+                openapi_detail = f"OpenAPI {ver} ({len(oa_doc.get('paths', {}))} paths)"
+            except Exception as exc:
+                openapi_detail = f"Invalid docs/openapi.json: {exc}"
+        checks.append(
+            {
+                "check": "openapi_contract",
+                "passed": openapi_ok if prod else True,
+                "present": openapi_path.is_file(),
+                "required_in_production": True,
+                "detail": openapi_detail,
+            }
+        )
+
+        # 9. web/dist availability
+        web_dist_index = root / "web" / "dist" / "index.html"
+        web_ok = web_dist_index.is_file()
+        checks.append(
+            {
+                "check": "web_dist_built",
+                "passed": web_ok if prod else True,
+                "present": web_ok,
+                "required_in_production": True,
+                "detail": "web/dist/index.html present" if web_ok else "web/dist/index.html missing",
+            }
+        )
+
+        overall_passed = all(bool(c["passed"]) for c in checks)
+        report = {
+            "passed": overall_passed,
+            "production_mode": prod,
+            "checks_passed": sum(1 for c in checks if c["passed"]),
+            "checks_total": len(checks),
+            "checks": checks,
+        }
+        print(json.dumps(report, indent=2))
+        return 0 if overall_passed else 1
+
+    if args.command == "openapi":
+        from .api import create_app
+
+        app = create_app(args.repo_root)
+        app.openapi_version = "3.1.0"
+        spec = app.openapi()
+        spec["openapi"] = "3.1.0"
+        out_path = args.out if args.out.is_absolute() else (args.repo_root.resolve() / args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(spec, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        print(
+            json.dumps(
+                {
+                    "exported": True,
+                    "out": str(out_path),
+                    "openapi": spec.get("openapi"),
+                    "version": (spec.get("info") or {}).get("version"),
+                    "paths_count": len(spec.get("paths") or {}),
+                },
+                indent=2,
+            )
+        )
+        return 0
 
     if args.command == "diff":
         rep = diff_ossie_files(args.baseline, args.candidate)

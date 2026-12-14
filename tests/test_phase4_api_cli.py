@@ -248,11 +248,11 @@ def test_cli_session_subcommands_and_audit_workspace_21_repos(tmp_path: Path, ca
 
 
 def test_v4_version_and_docs_reflect_21_repos_30_concepts() -> None:
-    assert semantic_trust_plane.__version__ == "7.0.0"
-    assert MESH_VERSION == "7.0.0"
+    assert semantic_trust_plane.__version__ == "8.0.0"
+    assert MESH_VERSION == "8.0.0"
 
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "7.0.0"' in pyproject
+    assert 'version = "8.0.0"' in pyproject
 
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "7.0.0" in readme

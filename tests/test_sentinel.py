@@ -494,7 +494,7 @@ def test_sentinel_http_api_endpoints_and_offline_bundle_verification(tmp_path: P
     status_resp = client.get("/v1/sentinel/status")
     assert status_resp.status_code == 200
     status_body = status_resp.json()
-    assert status_body["mesh_version"] == "7.0.0"
+    assert status_body["mesh_version"] == "8.0.0"
     assert status_body["chain_verified"] is True
 
     bad_resp = client.post(

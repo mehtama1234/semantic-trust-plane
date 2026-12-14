@@ -1,0 +1,94 @@
+@import "@mehtama1234/signal-desk-ui/fonts.css";
+@import "@mehtama1234/signal-desk-ui/tokens.css";
+@import "@mehtama1234/signal-desk-ui/governance.css";
+
+/* Base page reset using ink-and-paper tokens (zero green anywhere) */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Warm Dark Mode (#1c1815 archival ink-on-dark surface per design manual) */
+[data-theme="research-dark"] {
+  --page: #1c1815;
+  --paper: #26211d;
+  --sand: #322b25;
+  --field: #26211d;
+  --espresso: #322b25;
+  --line: #493f37;
+  --line-strong: #7a6b5d;
+  --control-border: #b3a291;
+  --ink: #f3ede2;
+  --muted: #d7cab9;
+  --rust: #d98b5b;
+  --rust-dark: #f0c9a0;
+  --on-rust: #1c1815;
+  --peach: #e3b98f;
+  --on-peach: #1c1815;
+  --peach-soft: #3a2d24;
+  --selected-fill: #3e2e23;
+  --hover-fill: #322b25;
+  --hold: #f2a48f;
+  --hold-wash: #3c221c;
+  --primary: #f3ede2;
+  --primary-hover: #fbf7f0;
+  --on-primary: #1c1815;
+}
+
+/* Enforce >= 14px readable text floor and >= 44px tap targets on product controls */
+.sd-stp-app {
+  font-size: 16px;
+}
+
+.sd-stp-app button,
+.sd-stp-app select,
+.sd-stp-app input[type="text"],
+.sd-stp-app input[type="search"],
+.sd-stp-app input[type="range"] {
+  min-height: 44px;
+}
+
+/* Executive Handout Print Rules for Step 1 (Overview) & Step 4 (Sign-Off & Export) */
+@media print {
+  html,
+  body {
+    background: #fbf7f0;
+    color: #2b2622;
+    font-size: 12pt;
+  }
+
+  .sd-stp-app {
+    background: #fbf7f0;
+    color: #2b2622;
+  }
+
+  .sd-stp-topbar,
+  .sd-stp-bottombar,
+  .sd-stp-dialog-backdrop,
+  .sd-stp-no-print {
+    display: none !important;
+  }
+
+  .sd-stp-main {
+    max-width: 100%;
+    padding: 0;
+  }
+
+  .sd-stp-hero,
+  .sd-stp-panel,
+  .sd-stp-cutaway,
+  .sd-stp-tour,
+  .sd-stp-seal-card,
+  .sd-gov-card {
+    break-inside: avoid;
+    border-color: #2b2622;
+    box-shadow: none;
+  }
+}

@@ -8,11 +8,18 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from .runtime_ops import RequestLatencyHistogram
+
 
 class SemanticTelemetry:
     """Zero-dependency Prometheus /metrics registry + OpenTelemetry JSONL span emitter."""
 
-    def __init__(self, otel_span_file: Path | None = None) -> None:
+    def __init__(
+        self,
+        otel_span_file: Path | None = None,
+        *,
+        histogram: RequestLatencyHistogram | None = None,
+    ) -> None:
         self._lock = threading.RLock()
         self._otel_path = otel_span_file
         self._queries: dict[tuple[str, str], int] = defaultdict(int)
@@ -24,6 +31,37 @@ class SemanticTelemetry:
         self._exchange_events: dict[tuple[str, str], int] = defaultdict(int)
         self._latency_ms_sum: float = 0.0
         self._latency_count: int = 0
+        self._histogram: RequestLatencyHistogram = (
+            histogram if histogram is not None else RequestLatencyHistogram()
+        )
+
+    @property
+    def histogram(self) -> RequestLatencyHistogram:
+        return self._histogram
+
+    def attach_histogram(self, histogram: RequestLatencyHistogram) -> None:
+        with self._lock:
+            self._histogram = histogram
+
+    def record_http_request(
+        self,
+        *,
+        latency_ms: float,
+        tenant_id: str = "default",
+        method: str = "GET",
+        path: str = "/",
+        status_code: int = 200,
+    ) -> None:
+        self._histogram.observe(
+            latency_ms,
+            tenant_id=tenant_id,
+            method=method,
+            path=path,
+            status_code=status_code,
+        )
+
+    def set_active_streams(self, count: int) -> None:
+        self._histogram.set_active_streams(count)
 
     def record_decision(
         self,
@@ -235,4 +273,5 @@ class SemanticTelemetry:
                     f"semantic_trust_query_latency_ms_count {self._latency_count}",
                 ]
             )
+            lines.extend(self._histogram.render_prometheus_lines())
             return "\n".join(lines) + "\n"

@@ -1,0 +1,44 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-semantic-trust-plane-netpol
+  labels:
+    app.kubernetes.io/name: semantic-trust-plane
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: semantic-trust-plane
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    # CoreDNS resolution
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.postgres.enabled }}
+    # PostgreSQL persistence backend
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port | default 5432 }}
+    {{- end }}
+    {{- if .Values.redis.enabled }}
+    # Redis distributed coordinator
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.redis.port | default 6379 }}
+    {{- end }}
+    # Cloud KMS / Vault Transit / OIDC JWKS
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicy.oidcPort | default 443 }}
+        - protocol: TCP
+          port: {{ .Values.networkPolicy.kmsPort | default 8200 }}
+{{- end }}

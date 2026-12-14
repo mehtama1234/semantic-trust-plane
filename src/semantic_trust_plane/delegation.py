@@ -15,6 +15,7 @@ from typing import Any, Literal
 from .crypto_provenance import Ed25519KeyPair, canonical_json_bytes, sha256_hex
 from .ledger import ReceiptLedger
 from .telemetry import SemanticTelemetry
+from .tenancy import enforce_tenant_access, is_tenant_scoped, resolve_effective_tenant_id
 
 ExecutionBoundary = Literal["read_only", "read_and_propose_escalation", "hitl_signed_action"]
 
@@ -583,6 +584,8 @@ class DelegationManager:
         signer: Ed25519KeyPair | None = None,
         sqlite_path: Path | None = None,
         trusted_root_public_keys: set[str] | None = None,
+        storage_backend: Any | None = None,
+        tenant_id: str | None = None,
     ) -> None:
         self.ledger = ledger if ledger is not None else ReceiptLedger()
         self.telemetry = telemetry if telemetry is not None else SemanticTelemetry()
@@ -592,7 +595,10 @@ class DelegationManager:
         )
         self._lock = threading.RLock()
         self._sqlite_path = sqlite_path
+        self._storage = storage_backend
+        self._tenant_id = tenant_id
         self._tokens: dict[str, DelegationToken] = {}
+        self._token_tenants: dict[str, str] = {}
         self._usage: dict[str, int] = {}
         self._revocations: dict[str, dict[str, Any]] = {}
 
@@ -664,7 +670,16 @@ class DelegationManager:
                 "revoked_utc": str(revoked_utc),
             }
 
-    def _persist_token(self, token: DelegationToken) -> None:
+    def _persist_token(self, token: DelegationToken, *, tenant_id: str | None = None) -> None:
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
+        self._token_tenants[token.token_id] = eff_tenant
+        if self._storage is not None:
+            self._storage.put_record(
+                "delegation_tokens",
+                eff_tenant,
+                token.token_id,
+                {**token.to_dict(), "tenant_id": eff_tenant},
+            )
         if self._conn is None:
             return
         self._conn.execute(
@@ -791,6 +806,7 @@ class DelegationManager:
         expires_at: str | None = None,
         traceparent: str = "",
         signer: Ed25519KeyPair | None = None,
+        tenant_id: str | None = None,
     ) -> tuple[DelegationToken, list[DelegationToken]]:
         if not issuer_id or not issuer_id.strip():
             raise ValueError("issuer_id must be non-empty.")
@@ -826,6 +842,7 @@ class DelegationManager:
         effective_signer = signer or self.signer
         token_id = f"DEL-{uuid.uuid4().hex[:12]}"
 
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         with self._lock:
             token = self._mint_signed_token(
                 token_id=token_id,
@@ -848,7 +865,7 @@ class DelegationManager:
             )
             self._tokens[token.token_id] = token
             self._usage.setdefault(token.token_id, 0)
-            self._persist_token(token)
+            self._persist_token(token, tenant_id=eff_tenant)
 
             self.ledger.append(
                 {
@@ -860,6 +877,7 @@ class DelegationManager:
                     "subject_id": token.subject_id,
                     "role": token.role,
                     "org_id": token.org_id,
+                    "tenant_id": eff_tenant,
                     "allowed_concepts": list(token.allowed_concepts),
                     "execution_boundary": token.execution_boundary,
                     "max_calls": token.max_calls,
@@ -937,6 +955,7 @@ class DelegationManager:
         expires_at: str | None = None,
         traceparent: str = "",
         signer: Ed25519KeyPair | None = None,
+        tenant_id: str | None = None,
     ) -> tuple[DelegationToken, list[DelegationToken]]:
         t0 = time.perf_counter()
         if not subject_id or not subject_id.strip():
@@ -971,6 +990,12 @@ class DelegationManager:
                 )
 
             parent = tokens[-1]
+            if is_tenant_scoped(tenant_id or self._tenant_id) and parent.token_id in self._token_tenants:
+                enforce_tenant_access(
+                    self._token_tenants[parent.token_id],
+                    tenant_id or self._tenant_id,
+                    resource=f"delegation_token '{parent.token_id}'",
+                )
             now = _utc_now()
             parent_res = verify_delegation_chain(
                 tokens,
@@ -1215,7 +1240,7 @@ class DelegationManager:
             )
             self._tokens[child.token_id] = child
             self._usage.setdefault(child.token_id, 0)
-            self._persist_token(child)
+            self._persist_token(child, tenant_id=tenant_id)
 
             new_chain = [*tokens, child]
             self.ledger.append(
@@ -1263,8 +1288,11 @@ class DelegationManager:
         consume_call: bool = False,
         now_utc: datetime | None = None,
         traceparent: str = "",
+        tenant_id: str | None = None,
     ) -> DelegationVerificationResult:
         t0 = time.perf_counter()
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
         with self._lock:
             decoded_tokens: list[DelegationToken] = []
             try:
@@ -1272,9 +1300,25 @@ class DelegationManager:
             except Exception:
                 decoded_tokens = []
 
+            if scoped and decoded_tokens:
+                for tok in decoded_tokens:
+                    if tok.token_id in self._token_tenants:
+                        enforce_tenant_access(
+                            self._token_tenants[tok.token_id],
+                            tenant_id or self._tenant_id,
+                            resource=f"delegation_token '{tok.token_id}'",
+                        )
+
+            revoked_map = dict(self._revocations)
+            if self._storage is not None:
+                for raw in self._storage.list_records("delegation_revocations", eff_tenant):
+                    rtid = str(raw.get("token_id", ""))
+                    if rtid:
+                        revoked_map[rtid] = dict(raw)
+
             res = verify_delegation_chain(
                 chain,
-                revoked_token_ids=set(self._revocations.keys()),
+                revoked_token_ids=set(revoked_map.keys()),
                 trusted_root_public_keys=self.trusted_root_public_keys,
                 call_counts=self._usage,
                 concept_id=concept_id,
@@ -1365,19 +1409,30 @@ class DelegationManager:
         reason: str = "revoked_by_authority",
         revoked_by: str = "admin",
         traceparent: str = "",
+        tenant_id: str | None = None,
     ) -> dict[str, Any]:
         if not token_id or not token_id.strip():
             raise ValueError("token_id must be non-empty.")
         tid = token_id.strip()
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         now_iso = _utc_now().isoformat()
         with self._lock:
+            if is_tenant_scoped(tenant_id or self._tenant_id) and tid in self._token_tenants:
+                enforce_tenant_access(
+                    self._token_tenants[tid],
+                    tenant_id or self._tenant_id,
+                    resource=f"delegation_token '{tid}'",
+                )
             entry = {
                 "token_id": tid,
                 "reason": reason,
                 "revoked_by": revoked_by,
                 "revoked_utc": now_iso,
+                "tenant_id": eff_tenant,
             }
             self._revocations[tid] = entry
+            if self._storage is not None:
+                self._storage.put_record("delegation_revocations", eff_tenant, tid, entry)
             if self._conn is not None:
                 self._conn.execute(
                     """

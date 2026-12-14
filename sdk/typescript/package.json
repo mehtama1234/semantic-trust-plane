@@ -1,0 +1,31 @@
+{
+  "name": "@trustplane/sdk",
+  "version": "8.0.0",
+  "description": "Zero-dependency TypeScript SDK for the Semantic Trust Plane v8.0.0 API (OKF + Apache Ossie + Merkle Receipts + Streaming Guard + Federation).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "node --test test/client.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

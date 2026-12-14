@@ -19,6 +19,7 @@ from .ledger import ReceiptLedger
 from .models import OKFConcept, Principal
 from .okf_loader import load_okf_catalog
 from .ossie_compiler import verify_attestation
+from .tenancy import enforce_tenant_access, is_tenant_scoped, resolve_effective_tenant_id
 
 
 class ActionContractStatus(str, Enum):
@@ -183,6 +184,7 @@ class ActionContract:
     context: dict[str, Any] = field(default_factory=dict)
     allow_cross_org: bool = False
     proposed_role: str = ""
+    tenant_id: str = "default"
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -239,6 +241,7 @@ class ActionContract:
             context=dict(data.get("context", {})),
             allow_cross_org=bool(data.get("allow_cross_org", False)),
             proposed_role=str(data.get("proposed_role", "")),
+            tenant_id=str(data.get("tenant_id", "default")),
         )
 
 
@@ -307,6 +310,8 @@ class ActionContractManager:
         sqlite_path: Path | None = None,
         signing_secret: str = "dev-local-hmac-key",
         signer_keys: dict[str, Any] | None = None,
+        storage_backend: Any | None = None,
+        tenant_id: str | None = None,
     ) -> None:
         self.repo_root = repo_root.resolve()
         self.ledger = ledger
@@ -314,6 +319,8 @@ class ActionContractManager:
         self._sqlite_path = sqlite_path
         self._secret = signing_secret.encode("utf-8")
         self._signer_keys: dict[str, Any] = dict(signer_keys) if signer_keys else {}
+        self._storage = storage_backend
+        self._tenant_id = tenant_id
         self._lock = threading.Lock()
         self._conn: sqlite3.Connection | None = None
         self._contracts: dict[str, ActionContract] = {}
@@ -350,6 +357,13 @@ class ActionContractManager:
                 self._conn = None
 
     def _persist(self, contract: ActionContract, seq: int | None = None) -> None:
+        if self._storage is not None:
+            self._storage.put_record(
+                "action_contracts",
+                contract.tenant_id,
+                contract.contract_id,
+                contract.to_dict(),
+            )
         if self._conn is None:
             return
         if seq is None:
@@ -541,6 +555,28 @@ class ActionContractManager:
             }
         )
 
+    def _get_contract_locked(
+        self,
+        contract_id: str,
+        *,
+        tenant_id: str | None = None,
+    ) -> ActionContract:
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
+        contract = self._contracts.get(contract_id)
+        if self._storage is not None:
+            raw = self._storage.get_record("action_contracts", eff_tenant, contract_id)
+            if raw is not None:
+                contract = ActionContract.from_dict(raw)
+                self._contracts[contract_id] = contract
+        if contract is None:
+            raise KeyError(f"Unknown contract_id: {contract_id}")
+        enforce_tenant_access(
+            contract.tenant_id,
+            tenant_id or self._tenant_id,
+            resource=f"action_contract '{contract_id}'",
+        )
+        return contract
+
     def draft(
         self,
         *,
@@ -557,6 +593,7 @@ class ActionContractManager:
         required_roles: tuple[str, ...] | list[str] = (),
         rationale: str = "",
         read_context: dict[str, Any] | None = None,
+        tenant_id: str | None = None,
     ) -> ActionContract:
         if required_quorum < 1:
             raise ValueError("required_quorum must be at least 1.")
@@ -611,7 +648,16 @@ class ActionContractManager:
             org_id=principal.org_id,
         )
 
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         with self._lock:
+            if self._storage is not None:
+                for raw in self._storage.list_records("action_contracts", eff_tenant):
+                    cid_str = str(raw.get("contract_id", ""))
+                    if cid_str.startswith("ACT-"):
+                        try:
+                            self._seq = max(self._seq, int(cid_str.split("-", 1)[1]))
+                        except ValueError:
+                            pass
             self._seq += 1
             seq = self._seq
             contract_id = f"ACT-{seq:04d}"
@@ -643,6 +689,7 @@ class ActionContractManager:
                 context=dict(read_context or {}),
                 allow_cross_org=bool(principal.allow_cross_org),
                 proposed_role=principal.role,
+                tenant_id=eff_tenant,
             )
             self._contracts[contract_id] = contract
             self._persist(contract, seq=seq)
@@ -658,6 +705,7 @@ class ActionContractManager:
                 "target_resource_id": target_resource_id,
                 "proposed_by": principal.user_id,
                 "principal_org": principal.org_id,
+                "tenant_id": eff_tenant,
                 "read_receipt_hash": read_receipt_hash,
                 "okf_sha256": concept.doc_sha256,
                 "ossie_sha256": ossie_model.actual_sha256,
@@ -681,6 +729,7 @@ class ActionContractManager:
         meaning: str,
         allow_cross_org: bool = False,
         key_pair: Any | None = None,
+        tenant_id: str | None = None,
     ) -> ActionContract:
         if len(meaning.strip()) < 10:
             raise ValueError("Electronic signature meaning must be at least 10 characters.")
@@ -688,9 +737,7 @@ class ActionContractManager:
         ed25519_cls = _get_ed25519_cls()
 
         with self._lock:
-            if contract_id not in self._contracts:
-                raise KeyError(f"Unknown contract_id: {contract_id}")
-            contract = self._contracts[contract_id]
+            contract = self._get_contract_locked(contract_id, tenant_id=tenant_id)
 
             if contract.status in _TERMINAL_SIGN_STATUSES:
                 raise ValueError(
@@ -800,11 +847,10 @@ class ActionContractManager:
         contract_id: str,
         *,
         executed_by: str = "system",
+        tenant_id: str | None = None,
     ) -> ActionContract:
         with self._lock:
-            if contract_id not in self._contracts:
-                raise KeyError(f"Unknown contract_id: {contract_id}")
-            contract = self._contracts[contract_id]
+            contract = self._get_contract_locked(contract_id, tenant_id=tenant_id)
 
             if contract.status != ActionContractStatus.QUORUM_MET:
                 self.ledger.append(
@@ -1007,11 +1053,10 @@ class ActionContractManager:
         actor_id: str,
         actor_role: str = "executive",
         reason: str = "",
+        tenant_id: str | None = None,
     ) -> ActionContract:
         with self._lock:
-            if contract_id not in self._contracts:
-                raise KeyError(f"Unknown contract_id: {contract_id}")
-            contract = self._contracts[contract_id]
+            contract = self._get_contract_locked(contract_id, tenant_id=tenant_id)
 
             if contract.status != ActionContractStatus.EXECUTED:
                 raise ValueError(
@@ -1060,15 +1105,22 @@ class ActionContractManager:
             self._persist(contract)
             return contract
 
-    def get(self, contract_id: str) -> ActionContract:
+    def get(self, contract_id: str, *, tenant_id: str | None = None) -> ActionContract:
         with self._lock:
-            if contract_id not in self._contracts:
-                raise KeyError(f"Unknown contract_id: {contract_id}")
-            return self._contracts[contract_id]
+            return self._get_contract_locked(contract_id, tenant_id=tenant_id)
 
-    def list_all(self) -> list[dict[str, Any]]:
+    def list_all(self, *, tenant_id: str | None = None) -> list[dict[str, Any]]:
+        scoped = is_tenant_scoped(tenant_id or self._tenant_id)
+        eff_tenant = resolve_effective_tenant_id(tenant_id or self._tenant_id)
         with self._lock:
-            return [c.to_dict() for c in self._contracts.values()]
+            if self._storage is not None:
+                for raw in self._storage.list_records("action_contracts", eff_tenant):
+                    c = ActionContract.from_dict(raw)
+                    self._contracts[c.contract_id] = c
+            items = list(self._contracts.values())
+            if scoped:
+                items = [c for c in items if c.tenant_id == eff_tenant]
+            return [c.to_dict() for c in items]
 
     list_contracts = list_all
 
