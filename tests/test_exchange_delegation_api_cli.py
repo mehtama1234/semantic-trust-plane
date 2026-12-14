@@ -442,13 +442,13 @@ def test_studio_dashboard_sentinel_and_v5_metadata_docs() -> None:
 
     r_sen = client.get("/v1/sentinel/status")
     assert r_sen.status_code == 200
-    assert r_sen.json()["mesh_version"] == "5.0.0"
+    assert r_sen.json()["mesh_version"] == "6.0.0"
 
-    assert __version__ == "5.0.0"
-    assert MESH_VERSION == "5.0.0"
+    assert __version__ == "6.0.0"
+    assert MESH_VERSION == "6.0.0"
 
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.0.0"' in pyproject
+    assert 'version = "6.0.0"' in pyproject
 
     chart_yaml = (REPO_ROOT / "deploy" / "helm" / "semantic-trust-plane" / "Chart.yaml").read_text(
         encoding="utf-8"
@@ -457,11 +457,11 @@ def test_studio_dashboard_sentinel_and_v5_metadata_docs() -> None:
     assert 'appVersion: "5.0.0"' in chart_yaml
 
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    assert "5.0.0" in readme
+    assert "6.0.0" in readme
     assert "OKF-Exchange" in readme
 
     docs_index = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
-    assert "5.0.0" in docs_index
+    assert "6.0.0" in docs_index
 
     docs_audit = (REPO_ROOT / "docs" / "workspace-audit.html").read_text(encoding="utf-8")
     assert "5.0.0" in docs_audit

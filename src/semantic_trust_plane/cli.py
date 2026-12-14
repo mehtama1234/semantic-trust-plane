@@ -13,6 +13,7 @@ from pathlib import Path
 from .action_contracts import ActionContractManager
 from .agent_runtime import SessionRuntimeManager, verify_session_receipt_bundle
 from .attest import governed_attest_concept
+from .compliance_engine import ComplianceEngine, RegulatoryFrameworkId, verify_compliance_bundle
 from .dbt_importer import import_dbt_schema
 from .diff import diff_ossie_files
 from .engine import SemanticTrustEngine
@@ -33,6 +34,7 @@ from .proof_exchange import (
     ClaimRevocationList,
     ClaimVerifier,
 )
+from .replay_simulator import CounterfactualReplaySimulator, PolicyCandidateSpec
 from .self_healing import SelfHealingOrchestrator
 from .sentinel import DriftSentinel
 from .universal_adapters import export_adapter, import_adapter
@@ -439,6 +441,48 @@ def main(argv: list[str] | None = None) -> int:
     exch_rev.add_argument("--issuer-org", default="")
     exch_rev.add_argument("--state-db", type=Path, default=None)
     exch_rev.add_argument("--crl-file", type=Path, default=None)
+
+    comp = sub.add_parser(
+        "compliance",
+        help="Continuous Regulatory Compliance Certification Engine (EU AI Act / SOC2 / HIPAA / 21 CFR Part 11 / ISO 42001)",
+    )
+    comp_sub = comp.add_subparsers(dest="compliance_command", required=True)
+
+    comp_cert = comp_sub.add_parser(
+        "certify",
+        help="Evaluate 5 regulatory matrices and emit an Ed25519 + Cosign + Merkle + zero-CDN HTML Compliance Bundle",
+    )
+    comp_cert.add_argument(
+        "--frameworks",
+        nargs="+",
+        default=None,
+        help="Framework IDs (eu_ai_act, soc2_type2, hipaa_safe_harbor, cfr_part_11, iso_42001) space- or comma-separated",
+    )
+    comp_cert.add_argument("--run-eval", action="store_true", help="Include locked accuracy + 6/6 red-team eval gate")
+    comp_cert.add_argument("--include-tee", action="store_true", help="Bind optional SoftwareTEEAttestor enclave proof")
+    comp_cert.add_argument("--out", type=Path, default=None, help="Write ComplianceCertificationBundle JSON to path")
+    comp_cert.add_argument("--html-out", type=Path, default=None, help="Write zero-CDN HTML Auditor Dossier to path")
+    comp_cert.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger path")
+
+    comp_vb = comp_sub.add_parser(
+        "verify-bundle",
+        help="Offline auditor verification of a ComplianceCertificationBundle JSON + zero-CDN HTML",
+    )
+    comp_vb.add_argument("--bundle", type=Path, required=True, help="Path to ComplianceCertificationBundle JSON")
+    comp_vb.add_argument("--allow-unsigned", action="store_true", help="Allow bundles without Ed25519/Cosign provenance")
+
+    rep = sub.add_parser(
+        "replay",
+        help="Deterministic counterfactual policy replay simulator in an isolated non-mutating sandbox",
+    )
+    rep.add_argument("--traces", type=Path, default=None, help="Optional JSON file of ReplayTraceEvent records")
+    rep.add_argument("--receipt-db", type=Path, default=None, help="Optional SQLite receipt ledger DB to extract historical traces")
+    rep.add_argument("--candidate-okf", action="append", default=[], help="Candidate OKF policy override as key=path")
+    rep.add_argument("--candidate-ossie", action="append", default=[], help="Candidate Apache Ossie YAML override as key=path")
+    rep.add_argument("--rbac-override", action="append", default=[], help="RBAC override as concept_id=r1,r2")
+    rep.add_argument("--max-staleness", action="append", default=[], help="Max staleness override as concept_id=hours")
+    rep.add_argument("--no-auto-reattest", action="store_true", help="Do not auto-reattest candidate OKF SHA-256 inside sandbox")
+    rep.add_argument("--out", type=Path, default=None, help="Optional path to write ReplayImpactReport JSON")
 
     args = parser.parse_args(argv)
 
@@ -1228,6 +1272,131 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             finally:
                 crl.close()
+
+    if args.command == "compliance":
+        if args.compliance_command == "certify":
+            fw_list: list[RegulatoryFrameworkId] | None = None
+            if args.frameworks is not None:
+                parsed_fws: list[RegulatoryFrameworkId] = []
+                for item in args.frameworks:
+                    for part in str(item).split(","):
+                        cleaned = part.strip()
+                        if cleaned:
+                            parsed_fws.append(cleaned)  # type: ignore[arg-type]
+                if not parsed_fws:
+                    print(json.dumps({"error": "No valid framework IDs provided to --frameworks."}, indent=2))
+                    return 2
+                fw_list = parsed_fws
+
+            ledger = ReceiptLedger(sqlite_path=args.receipt_db)
+            try:
+                comp_engine = ComplianceEngine(args.repo_root, ledger=ledger)
+                bundle = comp_engine.certify(
+                    frameworks=fw_list,
+                    run_eval=args.run_eval,
+                    include_tee=args.include_tee,
+                    include_html_dossier=True,
+                )
+                b_dict = bundle.to_dict()
+                if args.out is not None:
+                    args.out.parent.mkdir(parents=True, exist_ok=True)
+                    args.out.write_text(json.dumps(b_dict, indent=2), encoding="utf-8")
+                if args.html_out is not None:
+                    args.html_out.parent.mkdir(parents=True, exist_ok=True)
+                    args.html_out.write_text(bundle.auditor_dossier_html, encoding="utf-8")
+                print(json.dumps(b_dict, indent=2))
+                return 0
+            except Exception as exc:
+                print(json.dumps({"error": str(exc)}, indent=2))
+                return 2
+            finally:
+                ledger.close()
+
+        if args.compliance_command == "verify-bundle":
+            try:
+                bundle_data = json.loads(args.bundle.read_text(encoding="utf-8"))
+                res = verify_compliance_bundle(
+                    bundle_data,
+                    require_provenance=not args.allow_unsigned,
+                )
+                print(json.dumps({"verified": res.valid, **res.to_dict()}, indent=2))
+                return 0 if res.valid else 1
+            except Exception as exc:
+                print(json.dumps({"verified": False, "error": str(exc)}, indent=2))
+                return 1
+
+    if args.command == "replay":
+        ledger = ReceiptLedger(sqlite_path=args.receipt_db)
+        try:
+            traces_payload: list[dict[str, object]] | None = None
+            if args.traces is not None:
+                raw_traces = json.loads(args.traces.read_text(encoding="utf-8"))
+                if isinstance(raw_traces, dict) and isinstance(raw_traces.get("traces"), list):
+                    traces_payload = raw_traces["traces"]
+                elif isinstance(raw_traces, list):
+                    traces_payload = raw_traces
+                else:
+                    raise ValueError("--traces JSON must be a list of trace objects or {'traces': [...]}.")
+
+            def _read_candidate_file(spec_val: str) -> tuple[str, str]:
+                if "=" not in spec_val:
+                    raise ValueError(f"Expected key=path, got {spec_val!r}")
+                key, _, raw_path = spec_val.partition("=")
+                p = Path(raw_path.strip())
+                if not p.is_file() and not p.is_absolute():
+                    alt = args.repo_root.resolve() / p
+                    if alt.is_file():
+                        p = alt
+                return key.strip(), p.read_text(encoding="utf-8")
+
+            cand_okf: dict[str, str] = {}
+            for item in args.candidate_okf:
+                k, content = _read_candidate_file(item)
+                cand_okf[k] = content
+
+            cand_ossie: dict[str, str] = {}
+            for item in args.candidate_ossie:
+                k, content = _read_candidate_file(item)
+                cand_ossie[k] = content
+
+            rbac_overrides: dict[str, list[str]] = {}
+            for item in args.rbac_override:
+                if "=" not in item:
+                    raise ValueError(f"Expected concept_id=r1,r2, got {item!r}")
+                cid, _, roles_raw = item.partition("=")
+                rbac_overrides[cid.strip()] = [r.strip() for r in roles_raw.split(",") if r.strip()]
+
+            staleness_overrides: dict[str, int] = {}
+            for item in args.max_staleness:
+                if "=" not in item:
+                    raise ValueError(f"Expected concept_id=hours, got {item!r}")
+                cid, _, hrs_raw = item.partition("=")
+                staleness_overrides[cid.strip()] = int(hrs_raw.strip())
+
+            spec = PolicyCandidateSpec(
+                candidate_okf_policies=cand_okf,
+                candidate_ossie_yamls=cand_ossie,
+                rbac_overrides=rbac_overrides,
+                staleness_overrides=staleness_overrides,
+                auto_reattest_candidate=not args.no_auto_reattest,
+            )
+            simulator = CounterfactualReplaySimulator(args.repo_root, ledger=ledger)
+            report = simulator.simulate(
+                spec,
+                traces=traces_payload,
+                allow_synthetic_baseline=True,
+            )
+            r_dict = report.to_dict()
+            if args.out is not None:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                args.out.write_text(json.dumps(r_dict, indent=2), encoding="utf-8")
+            print(json.dumps(r_dict, indent=2))
+            return 2 if report.governance_safety_verdict == "BREAKING_REGRESSION" else 0
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}, indent=2))
+            return 1
+        finally:
+            ledger.close()
 
     if args.command == "eval":
         report = run_locked_eval_gate(args.repo_root)

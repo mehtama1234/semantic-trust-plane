@@ -13,6 +13,12 @@ from pydantic import BaseModel, Field
 from .action_contracts import ActionContractManager
 from .agent_runtime import PlaneName, ProposalControlAction, SessionRuntimeManager
 from .auth import SemanticAuthenticator
+from .compliance_engine import (
+    ALL_FRAMEWORKS,
+    ComplianceEngine,
+    RegulatoryFrameworkId,
+    verify_compliance_bundle,
+)
 from .crypto_provenance import CosignAttestor, Ed25519KeyPair, TEEAttestor
 from .delegation import DelegationManager
 from .engine import SemanticTrustEngine
@@ -28,6 +34,7 @@ from .ossie_compiler import compile_ossie_sql, load_ossie_model, verify_attestat
 from .overrides import OverrideGovernanceQueue
 from .preflight import run_production_preflight
 from .proof_exchange import ClaimIssuer, ClaimRevocationList, ClaimVerifier
+from .replay_simulator import CounterfactualReplaySimulator, PolicyCandidateSpec
 from .self_healing import SelfHealingOrchestrator
 from .sentinel import DriftSentinel
 from .telemetry import SemanticTelemetry
@@ -328,6 +335,28 @@ class SessionPlaneWritePayload(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class ComplianceCertifyPayload(BaseModel):
+    frameworks: list[str] | None = None
+    run_eval: bool = False
+    include_tee: bool = False
+    include_html_dossier: bool = True
+    clinical_evidence: dict[str, Any] | None = None
+
+
+class ReplaySimulatePayload(BaseModel):
+    traces: list[dict[str, Any]] | None = None
+    candidate_okf_policies: dict[str, str] = Field(default_factory=dict)
+    candidate_ossie_yamls: dict[str, str] = Field(default_factory=dict)
+    rbac_overrides: dict[str, list[str]] = Field(default_factory=dict)
+    staleness_overrides: dict[str, int] = Field(default_factory=dict)
+    forbidden_fields_overrides: dict[str, list[str]] = Field(default_factory=dict)
+    auto_reattest_candidate: bool = True
+    allow_synthetic_baseline: bool = True
+    limit: int | None = None
+    finance_age_hours: float = 2.0
+    inventory_age_hours: float = 1.5
+
+
 def create_app(
     repo_root: Path | None = None,
     *,
@@ -423,6 +452,23 @@ def create_app(
         telemetry=telemetry,
     )
     receiver_verifiers: dict[str, ClaimVerifier] = {claim_verifier.receiver_org_id: claim_verifier}
+    compliance_engine = ComplianceEngine(
+        root,
+        ledger=engine.ledger,
+        sentinel=sentinel,
+        override_queue=proposals,
+        action_manager=actions,
+        delegation_manager=delegation_manager,
+        signer=bundle_signer,
+        cosign_attestor=cosign_attestor,
+        tee_attestor=tee_attestor,
+    )
+    replay_simulator = CounterfactualReplaySimulator(
+        root,
+        ledger=engine.ledger,
+        session_manager=sessions,
+        signer=bundle_signer,
+    )
 
     def _resolve_principal(
         *,
@@ -442,8 +488,8 @@ def create_app(
 
     app = FastAPI(
         title="Semantic Trust Plane",
-        version="5.0.0",
-        description="OKF + Apache Ossie + SHA-256 Attestation + RLS + OKF-Exchange v1 + DelegationToken",
+        version="6.0.0",
+        description="OKF + Apache Ossie + SHA-256 Attestation + RLS + OKF-Exchange v1 + DelegationToken + Continuous Compliance + Counterfactual Replay",
     )
 
     @app.get("/health")
@@ -924,7 +970,7 @@ def create_app(
             status_str = "ok"
         return {
             "status": status_str,
-            "mesh_version": "5.0.0",
+            "mesh_version": "6.0.0",
             "total_scans": st["total_scans"],
             "total_incidents": st["total_incidents"],
             "p1_blocks": st["p1_blocks"],
@@ -1591,6 +1637,92 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/v1/compliance/matrix")
+    def get_compliance_matrix(
+        frameworks: str | None = None,
+        run_eval: bool = False,
+    ) -> dict[str, Any]:
+        fw_list: list[RegulatoryFrameworkId] | None = None
+        if frameworks is not None:
+            parsed = [part.strip() for part in frameworks.split(",")]
+            if any(not p for p in parsed):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid frameworks parameter '{frameworks}'. Expected comma-separated IDs from {ALL_FRAMEWORKS}.",
+                )
+            fw_list = parsed  # type: ignore[assignment]
+        try:
+            return compliance_engine.evaluate_matrix(
+                frameworks=fw_list,
+                run_eval=run_eval,
+            ).to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/compliance/certify")
+    def certify_compliance(
+        payload: ComplianceCertifyPayload = Body(default_factory=ComplianceCertifyPayload),
+    ) -> dict[str, Any]:
+        try:
+            bundle = compliance_engine.certify(
+                frameworks=payload.frameworks,  # type: ignore[arg-type]
+                run_eval=payload.run_eval,
+                clinical_evidence=payload.clinical_evidence,
+                include_tee=payload.include_tee,
+                include_html_dossier=payload.include_html_dossier,
+            )
+            return bundle.to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/compliance/verify-bundle")
+    def verify_compliance_bundle_endpoint(
+        payload: dict[str, Any] = Body(...),
+        require_provenance: bool = True,
+    ) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Payload must be a JSON object.")
+        if "bundle" in payload:
+            bundle = payload["bundle"]
+            req_prov = bool(payload.get("require_provenance", require_provenance))
+        else:
+            bundle = payload
+            req_prov = require_provenance
+        if not isinstance(bundle, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Malformed compliance bundle: 'bundle' must be a JSON object.",
+            )
+        result = verify_compliance_bundle(bundle, require_provenance=req_prov)
+        return {"verified": result.valid, **result.to_dict()}
+
+    @app.post("/v1/replay/simulate")
+    def simulate_policy_replay(
+        payload: ReplaySimulatePayload = Body(default_factory=ReplaySimulatePayload),
+    ) -> dict[str, Any]:
+        spec = PolicyCandidateSpec(
+            candidate_okf_policies=dict(payload.candidate_okf_policies),
+            candidate_ossie_yamls=dict(payload.candidate_ossie_yamls),
+            rbac_overrides={k: list(v) for k, v in payload.rbac_overrides.items()},
+            staleness_overrides=dict(payload.staleness_overrides),
+            forbidden_fields_overrides={
+                k: list(v) for k, v in payload.forbidden_fields_overrides.items()
+            },
+            auto_reattest_candidate=payload.auto_reattest_candidate,
+        )
+        try:
+            report = replay_simulator.simulate(
+                spec,
+                traces=payload.traces,
+                allow_synthetic_baseline=payload.allow_synthetic_baseline,
+                limit=payload.limit,
+                finance_age_hours=payload.finance_age_hours,
+                inventory_age_hours=payload.inventory_age_hours,
+            )
+            return report.to_dict()
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/metrics", response_class=PlainTextResponse)
     def prometheus_metrics() -> str:
         return engine.telemetry.render_prometheus()
@@ -1631,7 +1763,7 @@ def create_app(
     def dashboard() -> str:
         return """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Semantic Trust Plane v5.0.0 — Live Governance Studio</title>
+<title>Semantic Trust Plane v6.0.0 — Live Governance Studio</title>
 <style>
   :root { --bg:#0a0e14; --panel:#111822; --panel2:#172130; --border:#243247; --text:#e6edf5; --muted:#8ea0b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   * { box-sizing:border-box; }
@@ -1671,7 +1803,7 @@ def create_app(
   .badge-meta { background:var(--panel2); color:var(--muted); border:1px solid var(--border); }
 </style></head><body>
 <header>
-  <div class="brand"><span class="dot"></span>Semantic Trust Plane v5.0.0 · Governance Studio</div>
+  <div class="brand"><span class="dot"></span>Semantic Trust Plane v6.0.0 · Governance Studio</div>
   <div id="health-pill" class="pill">Loading attestations...</div>
 </header>
 <main>
@@ -1680,6 +1812,7 @@ def create_app(
     <button id="tab-observatory" type="button" class="tab-btn" onclick="switchTab('observatory')">Workspace Observatory</button>
     <button id="tab-sentinel" type="button" class="tab-btn" onclick="switchTab('sentinel')">Drift Sentinel &amp; Session Runtime</button>
     <button id="tab-exchange" type="button" class="tab-btn" onclick="switchTab('exchange')">OKF-Exchange &amp; Delegation (v5.0.0)</button>
+    <button id="tab-compliance" type="button" class="tab-btn" onclick="switchTab('compliance')">Compliance &amp; Policy Replay (v6.0.0)</button>
   </nav>
 
   <section id="panel-studio" class="tab-panel active">
@@ -1852,6 +1985,75 @@ def create_app(
       </div>
     </div>
   </section>
+
+  <section id="panel-compliance" class="tab-panel">
+    <div class="grid">
+      <div class="card">
+        <h2>Continuous Compliance Certification (EU AI Act / SOC2 / HIPAA / 21 CFR Part 11 / ISO 42001)</h2>
+        <div class="btn-row">
+          <button type="button" class="b-blue" onclick="loadComplianceMatrix()">1. Evaluate Matrix</button>
+          <button type="button" class="b-ok" onclick="certifyComplianceBundle()">2. Issue Signed Bundle</button>
+          <button type="button" class="b-purple" onclick="verifyLatestComplianceBundle()">3. Verify Bundle Offline</button>
+        </div>
+        <div id="compliance-kpis" class="kpi-row"></div>
+        <div style="overflow-x:auto;margin-bottom:12px;">
+          <table class="obs-table">
+            <thead>
+              <tr>
+                <th>Framework</th>
+                <th>Status</th>
+                <th>Passed</th>
+                <th>Gaps</th>
+                <th>N/A</th>
+                <th>Coverage</th>
+              </tr>
+            </thead>
+            <tbody id="compliance-tbody">
+              <tr><td colspan="6" style="color:var(--muted);">Open tab or click "Evaluate Matrix" to compile live regulatory evidence.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre id="compliance-out">Click "1. Evaluate Matrix" or "2. Issue Signed Bundle" to generate an Ed25519 + Cosign + Merkle + zero-CDN HTML Compliance Certification Bundle.</pre>
+      </div>
+
+      <div class="card">
+        <h2>Deterministic Counterfactual Policy Replay Simulator (Non-Mutating Sandbox)</h2>
+        <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <select id="replay-concept-select" style="background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 8px;font-size:12px;">
+            <option value="concept.net_revenue">concept.net_revenue</option>
+            <option value="concept.inventory_at_risk">concept.inventory_at_risk</option>
+            <option value="concept.hr_people_ops_exceptions">concept.hr_people_ops_exceptions</option>
+            <option value="concept.silicon_simulated_efficiency">concept.silicon_simulated_efficiency</option>
+          </select>
+          <input id="replay-rbac-input" type="text" value="executive" placeholder="RBAC override roles (comma-separated)" style="flex:1;min-width:170px;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12px;font-family:var(--mono);" />
+          <input id="replay-staleness-input" type="number" min="0" placeholder="Max staleness (h)" style="width:140px;background:#06090f;color:#e6edf5;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12px;font-family:var(--mono);" />
+          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;">
+            <input id="replay-reattest-toggle" type="checkbox" checked />
+            Auto Re-Attest
+          </label>
+          <button type="button" class="b-warn" onclick="runReplaySimulation()">Run Counterfactual Replay</button>
+        </div>
+        <div id="replay-kpis" class="kpi-row"></div>
+        <div style="overflow-x:auto;margin-bottom:12px;">
+          <table class="obs-table">
+            <thead>
+              <tr>
+                <th>Trace ID</th>
+                <th>Concept</th>
+                <th>Principal</th>
+                <th>Baseline &rarr; Candidate</th>
+                <th>Delta</th>
+              </tr>
+            </thead>
+            <tbody id="replay-tbody">
+              <tr><td colspan="5" style="color:var(--muted);">Run Counterfactual Replay to inspect decision flips and numeric blast radius.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre id="replay-out">Configure an RBAC or staleness candidate override above and click "Run Counterfactual Replay" to compute an Ed25519-signed Blast-Radius Report in an isolated non-mutating sandbox.</pre>
+      </div>
+    </div>
+  </section>
 </main>
 <script>
 const CASES = {
@@ -1865,18 +2067,23 @@ function switchTab(tab) {
   const isObs = tab === 'observatory';
   const isSen = tab === 'sentinel';
   const isExch = tab === 'exchange';
+  const isComp = tab === 'compliance';
   document.getElementById('tab-studio').classList.toggle('active', isStudio);
   document.getElementById('tab-observatory').classList.toggle('active', isObs);
   document.getElementById('tab-sentinel').classList.toggle('active', isSen);
   document.getElementById('tab-exchange').classList.toggle('active', isExch);
+  document.getElementById('tab-compliance').classList.toggle('active', isComp);
   document.getElementById('panel-studio').classList.toggle('active', isStudio);
   document.getElementById('panel-observatory').classList.toggle('active', isObs);
   document.getElementById('panel-sentinel').classList.toggle('active', isSen);
   document.getElementById('panel-exchange').classList.toggle('active', isExch);
+  document.getElementById('panel-compliance').classList.toggle('active', isComp);
   if (isObs) {
     loadObservatory();
   } else if (isSen) {
     loadSentinelPanel();
+  } else if (isComp) {
+    loadComplianceMatrix();
   }
 }
 function addKpiPill(parent, text, cls) {
@@ -2044,7 +2251,7 @@ async function loadSentinelStatus() {
   const incData = await (await fetch('/v1/sentinel/incidents')).json();
   kpisEl.replaceChildren();
   addKpiPill(kpisEl, `Status: ${st.status || 'ok'}`, st.status === 'ok' ? 'ok' : 'bad');
-  addKpiPill(kpisEl, `Mesh v${st.mesh_version || '5.0.0'}`, 'accent');
+  addKpiPill(kpisEl, `Mesh v${st.mesh_version || '6.0.0'}`, 'accent');
   addKpiPill(kpisEl, `Scans: ${st.total_scans || 0}`, '');
   addKpiPill(kpisEl, `Incidents: ${st.total_incidents || 0}`, (st.total_incidents || 0) > 0 ? 'bad' : 'ok');
   addKpiPill(kpisEl, `P1 Blocks: ${st.p1_blocks || 0}`, (st.p1_blocks || 0) > 0 ? 'bad' : 'ok');
@@ -2340,6 +2547,127 @@ async function revokeDemoDelegation() {
   document.getElementById('delegation-out').textContent = JSON.stringify(res, null, 2);
   await refreshReceipts();
 }
+let latestComplianceBundle = null;
+function renderComplianceTable(matrix) {
+  const kpis = document.getElementById('compliance-kpis');
+  const tbody = document.getElementById('compliance-tbody');
+  kpis.replaceChildren();
+  addKpiPill(kpis, `Overall: ${matrix.overall_status || 'UNKNOWN'}`, matrix.overall_status === 'COMPLIANT' ? 'ok' : 'bad');
+  addKpiPill(kpis, `Coverage: ${matrix.overall_coverage_pct ?? 0}%`, 'accent');
+  addKpiPill(kpis, `Passed: ${matrix.total_passed || 0}/${matrix.total_controls || 0}`, 'ok');
+  addKpiPill(kpis, `Gaps: ${matrix.total_gaps || 0}`, (matrix.total_gaps || 0) > 0 ? 'bad' : 'ok');
+  addKpiPill(kpis, `Merkle: ${String(matrix.merkle_root || '').slice(0, 12)}…`, matrix.ledger_verified ? 'ok' : 'bad');
+  tbody.replaceChildren();
+  const fws = Object.values(matrix.frameworks || {});
+  if (fws.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.textContent = 'No frameworks evaluated.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+  for (const fw of fws) {
+    const tr = document.createElement('tr');
+    appendCell(tr, fw.framework || '', 'obs-code');
+    const stTd = document.createElement('td');
+    const stBadge = document.createElement('span');
+    stBadge.className = 'badge ' + (fw.status === 'COMPLIANT' ? 'badge-ok' : (fw.status === 'NOT_APPLICABLE' ? 'badge-meta' : 'badge-bad'));
+    stBadge.textContent = fw.status || '';
+    stTd.appendChild(stBadge);
+    tr.appendChild(stTd);
+    appendCell(tr, String(fw.pass_count ?? 0), 'obs-code');
+    appendCell(tr, String(fw.gap_count ?? 0), 'obs-code');
+    appendCell(tr, String(fw.not_applicable_count ?? 0), 'obs-code');
+    appendCell(tr, `${fw.coverage_pct ?? 0}%`, 'obs-code');
+    tbody.appendChild(tr);
+  }
+}
+async function loadComplianceMatrix() {
+  const res = await (await fetch('/v1/compliance/matrix')).json();
+  renderComplianceTable(res);
+  document.getElementById('compliance-out').textContent = JSON.stringify(res, null, 2);
+}
+async function certifyComplianceBundle() {
+  const res = await (await fetch('/v1/compliance/certify', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({include_html_dossier:true})
+  })).json();
+  latestComplianceBundle = res;
+  if (res.matrix) renderComplianceTable(res.matrix);
+  const kpis = document.getElementById('compliance-kpis');
+  addKpiPill(kpis, `Bundle: ${res.bundle_id || ''}`, 'accent');
+  const preview = Object.assign({}, res, {auditor_dossier_html: res.auditor_dossier_html ? `[HTML Dossier: ${res.auditor_dossier_html.length} bytes, sha256=${String(res.dossier_sha256 || '').slice(0,12)}…]` : ''});
+  document.getElementById('compliance-out').textContent = JSON.stringify(preview, null, 2);
+  await refreshReceipts();
+}
+async function verifyLatestComplianceBundle() {
+  if (!latestComplianceBundle) await certifyComplianceBundle();
+  const res = await (await fetch('/v1/compliance/verify-bundle', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({bundle: latestComplianceBundle, require_provenance:true})
+  })).json();
+  const kpis = document.getElementById('compliance-kpis');
+  addKpiPill(kpis, `Offline Verify: ${res.status || res.verified}`, res.verified ? 'ok' : 'bad');
+  document.getElementById('compliance-out').textContent = JSON.stringify(res, null, 2);
+}
+async function runReplaySimulation() {
+  const conceptId = document.getElementById('replay-concept-select').value;
+  const rbacRaw = document.getElementById('replay-rbac-input').value.trim();
+  const stalenessRaw = document.getElementById('replay-staleness-input').value.trim();
+  const autoReattest = document.getElementById('replay-reattest-toggle').checked;
+  const body = {auto_reattest_candidate: autoReattest, allow_synthetic_baseline: true};
+  if (rbacRaw) {
+    body.rbac_overrides = {[conceptId]: rbacRaw.split(',').map(s => s.trim()).filter(Boolean)};
+  }
+  if (stalenessRaw !== '') {
+    body.staleness_overrides = {[conceptId]: parseInt(stalenessRaw, 10)};
+  }
+  const res = await (await fetch('/v1/replay/simulate', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)
+  })).json();
+  const kpis = document.getElementById('replay-kpis');
+  kpis.replaceChildren();
+  const verdict = res.governance_safety_verdict || 'NEUTRAL';
+  addKpiPill(kpis, `Verdict: ${verdict}`, verdict === 'BREAKING_REGRESSION' ? 'bad' : 'ok');
+  addKpiPill(kpis, `NON-MUTATING SANDBOX`, 'ok');
+  addKpiPill(kpis, `Replayed: ${res.total_replayed || 0}`, 'accent');
+  addKpiPill(kpis, `Flips: ${res.flipped_count || 0}`, (res.flipped_count || 0) > 0 ? 'accent' : '');
+  addKpiPill(kpis, `Delta: ${res.total_numeric_delta ?? 0}`, '');
+  const tbody = document.getElementById('replay-tbody');
+  tbody.replaceChildren();
+  const events = res.events || [];
+  if (events.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.textContent = 'No events replayed.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  } else {
+    for (const ev of events) {
+      const tr = document.createElement('tr');
+      appendCell(tr, ev.trace_id || '', 'obs-code');
+      appendCell(tr, ev.concept_id || '', 'obs-code');
+      appendCell(tr, `${ev.principal_user || ''} (${ev.principal_role || ''})`, 'obs-code');
+      const stTd = document.createElement('td');
+      const stBadge = document.createElement('span');
+      stBadge.className = 'badge ' + (ev.decision_flipped ? 'badge-bad' : 'badge-ok');
+      stBadge.textContent = `${ev.baseline_status} -> ${ev.candidate_status}`;
+      stTd.appendChild(stBadge);
+      tr.appendChild(stTd);
+      appendCell(tr, ev.metric_delta === null || ev.metric_delta === undefined ? '-' : String(ev.metric_delta), 'obs-code');
+      tbody.appendChild(tr);
+    }
+  }
+  document.getElementById('replay-out').textContent = JSON.stringify(res, null, 2);
+  await refreshReceipts();
+}
 refreshHealth(); refreshReceipts();
 </script></body></html>"""
 
@@ -2356,6 +2684,8 @@ refreshHealth(); refreshReceipts();
     app.state.claim_verifier = claim_verifier
     app.state.claim_crl = claim_crl
     app.state.delegation_manager = delegation_manager
+    app.state.compliance_engine = compliance_engine
+    app.state.replay_simulator = replay_simulator
     return app
 
 
