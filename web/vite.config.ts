@@ -38,7 +38,7 @@ if (!hasLocalReact && existsSync(fallbackModules)) {
 }
 
 const config: UserConfig = {
-  base: "/",
+  base: "./",
   plugins: [reactPlugin() as never],
   resolve: {
     alias,
@@ -55,6 +55,19 @@ const config: UserConfig = {
     outDir: "dist",
     emptyOutDir: true,
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react") || id.includes("node_modules/scheduler")) {
+            return "vendor-react";
+          }
+          if (id.includes("/signal-desk-ui/src/")) {
+            return "signal-desk-ui";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 };
 
