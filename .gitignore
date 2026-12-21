@@ -6,3 +6,6 @@ dist/
 build/
 .venv/
 .DS_Store
+
+debug.log
+
