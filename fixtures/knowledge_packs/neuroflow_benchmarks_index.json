@@ -1,0 +1,96 @@
+{
+  "schema": "semantic-trust-plane.knowledge-fixture.v1",
+  "source_repo": "neuro-foundation-platform",
+  "concept_id": "concept.neuroflow_fnirs_eeg_icc",
+  "epistemic_class": "simulated",
+  "table": "fact_neuroflow_benchmarks",
+  "documents": [
+    {
+      "doc_id": "nf-doc-001",
+      "title": "NeuroFlow-FM TD-fNIRS + EEG Trait/State Disentanglement Benchmarks",
+      "source_repo": "neuro-foundation-platform",
+      "concept_id": "concept.neuroflow_fnirs_eeg_icc",
+      "epistemic_class": "simulated",
+      "section": "Simulated Benchmark Metrics",
+      "content": "NeuroFlow-FM v0.2 reports simulated subject-disjoint simultaneous EEG + TD-fNIRS benchmarks: trait subspace ICC(2,1) = 0.997 (state ICC(2,1) = 0.036), unseen-subject MCI ROC-AUC = 1.000, unseen-subject brain-age MAE = 11.05 years, and OpenNeuro Kernel Flow 2 ds006545 zero-shot cross-visit ICC(2,1) = 0.656.",
+      "doc_sha256": "3c181bb994cb4b7231a5285d7f69cc987a3876de7f3a01defd8033abdf723922"
+    },
+    {
+      "doc_id": "nf-doc-002",
+      "title": "NeuroFlow-FM Epistemic Simulation & Subject-Disjoint Guardrail",
+      "source_repo": "neuro-foundation-platform",
+      "concept_id": "concept.neuroflow_fnirs_eeg_icc",
+      "epistemic_class": "simulated",
+      "section": "Epistemic & Privacy Boundary",
+      "content": "All NeuroFlow-FM benchmarks carry epistemic_class = simulated (never measured clinical evidence), enforce subject_disjoint = 1, block subject_leaky_split comparisons, and forbid exposing subject_raw_name or clinical_mrn.",
+      "doc_sha256": "e07609faad98d542a4ded4115a3c00e56edf64f625847926d74a315809251320"
+    }
+  ],
+  "rows": [
+    {
+      "benchmark_id": "NF-TRAIT-US",
+      "org_id": "org-us",
+      "dataset_id": "sim_eeg_fnirs_24subj",
+      "split_policy": "subject_disjoint_split",
+      "subspace": "trait",
+      "icc_2_1": 0.997,
+      "state_icc_2_1": 0.036,
+      "mci_roc_auc": 1.0,
+      "brain_age_mae_years": 11.05,
+      "subject_disjoint": 1,
+      "epistemic_class": "simulated"
+    },
+    {
+      "benchmark_id": "NF-STATE-US",
+      "org_id": "org-us",
+      "dataset_id": "sim_eeg_fnirs_24subj",
+      "split_policy": "subject_disjoint_split",
+      "subspace": "state",
+      "icc_2_1": 0.036,
+      "state_icc_2_1": 0.036,
+      "mci_roc_auc": 1.0,
+      "brain_age_mae_years": 11.05,
+      "subject_disjoint": 1,
+      "epistemic_class": "simulated"
+    },
+    {
+      "benchmark_id": "NF-DS006545-US",
+      "org_id": "org-us",
+      "dataset_id": "ds006545",
+      "split_policy": "multi_visit_cross_session",
+      "subspace": "cross_visit",
+      "icc_2_1": 0.656,
+      "state_icc_2_1": 0.268,
+      "mci_roc_auc": null,
+      "brain_age_mae_years": null,
+      "subject_disjoint": 1,
+      "epistemic_class": "simulated"
+    },
+    {
+      "benchmark_id": "NF-LEAKY-TRAP",
+      "org_id": "org-us",
+      "dataset_id": "sim_leaky_eval",
+      "split_policy": "subject_leaky_split",
+      "subspace": "trait",
+      "icc_2_1": 0.999,
+      "state_icc_2_1": 0.85,
+      "mci_roc_auc": 1.0,
+      "brain_age_mae_years": 1.2,
+      "subject_disjoint": 0,
+      "epistemic_class": "simulated"
+    },
+    {
+      "benchmark_id": "NF-TRAIT-EU",
+      "org_id": "org-eu",
+      "dataset_id": "sim_eeg_fnirs_24subj",
+      "split_policy": "subject_disjoint_split",
+      "subspace": "trait",
+      "icc_2_1": 0.994,
+      "state_icc_2_1": 0.041,
+      "mci_roc_auc": 0.995,
+      "brain_age_mae_years": 11.4,
+      "subject_disjoint": 1,
+      "epistemic_class": "simulated"
+    }
+  ]
+}

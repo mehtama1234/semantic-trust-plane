@@ -1,0 +1,163 @@
+{
+  "schema": "semantic-trust-plane.knowledge-fixture.v1",
+  "source_repo": "knowledge-base",
+  "concept_id": "concept.knowledge_base_unique_documents",
+  "epistemic_class": "measured",
+  "table": "fact_kb_documents",
+  "documents": [
+    {
+      "doc_id": "kb-doc-001",
+      "title": "Knowledge Base FTS5 Corpus Deduplication Catalog",
+      "source_repo": "knowledge-base",
+      "concept_id": "concept.knowledge_base_unique_documents",
+      "epistemic_class": "measured",
+      "section": "Corpus Deduplication Summary",
+      "content": "Knowledge Base indexes 49,899 extracted Markdown documents in SQLite FTS5 (porter unicode61) and deduplicates by SHA-256 content hash into 46,706 unique documents while isolating 3,193 duplicate_content_hash records across books (35), fireflies-transcripts (20,731), fireflies-transcripts-small (3), notes (2,787), onedrive-21 (21), onedrive-381 (373), remaining-transcripts (3,771), transcripts-2024 (1,365), and trint-courses (17,620).",
+      "doc_sha256": "2ade2584fa5df7edc9142808b3b20bef596f7bff18132adb701d61cc260c4f6b"
+    },
+    {
+      "doc_id": "kb-doc-002",
+      "title": "Knowledge Base Audio & Drive Credential Redaction Boundary",
+      "source_repo": "knowledge-base",
+      "concept_id": "concept.knowledge_base_unique_documents",
+      "epistemic_class": "measured",
+      "section": "PII & Credential Isolation",
+      "content": "Extracted Markdown files strip raw_audio_transcript blobs and unredacted_drive_token credentials before FTS5 BM25 indexing and cross-repo federated queries.",
+      "doc_sha256": "638edbb0f8877ca5a18003b32c813fb4f6b267cf64b19035bd45a67a98d5ff86"
+    }
+  ],
+  "rows": [
+    {
+      "doc_batch_id": "KB-BOOKS-US",
+      "org_id": "org-us",
+      "collection": "books",
+      "total_doc_count": 35,
+      "unique_doc_count": 35,
+      "duplicate_doc_count": 0,
+      "page_count": 3701,
+      "word_count": 1365770,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-FF-US",
+      "org_id": "org-us",
+      "collection": "fireflies-transcripts",
+      "total_doc_count": 21242,
+      "unique_doc_count": 20731,
+      "duplicate_doc_count": 511,
+      "page_count": 398394,
+      "word_count": 100702203,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-FFSM-US",
+      "org_id": "org-us",
+      "collection": "fireflies-transcripts-small",
+      "total_doc_count": 3,
+      "unique_doc_count": 3,
+      "duplicate_doc_count": 0,
+      "page_count": 84,
+      "word_count": 76057,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-NOTES-US",
+      "org_id": "org-us",
+      "collection": "notes",
+      "total_doc_count": 3170,
+      "unique_doc_count": 2787,
+      "duplicate_doc_count": 383,
+      "page_count": 52392,
+      "word_count": 12426970,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-OD21-US",
+      "org_id": "org-us",
+      "collection": "onedrive-21",
+      "total_doc_count": 21,
+      "unique_doc_count": 21,
+      "duplicate_doc_count": 0,
+      "page_count": 655,
+      "word_count": 175456,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-OD381-US",
+      "org_id": "org-us",
+      "collection": "onedrive-381",
+      "total_doc_count": 381,
+      "unique_doc_count": 373,
+      "duplicate_doc_count": 8,
+      "page_count": 7198,
+      "word_count": 3617782,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-REM-US",
+      "org_id": "org-us",
+      "collection": "remaining-transcripts",
+      "total_doc_count": 4256,
+      "unique_doc_count": 3771,
+      "duplicate_doc_count": 485,
+      "page_count": 83293,
+      "word_count": 21572695,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-2024-US",
+      "org_id": "org-us",
+      "collection": "transcripts-2024",
+      "total_doc_count": 1393,
+      "unique_doc_count": 1365,
+      "duplicate_doc_count": 28,
+      "page_count": 31406,
+      "word_count": 7937757,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-TRINT-US",
+      "org_id": "org-us",
+      "collection": "trint-courses",
+      "total_doc_count": 19398,
+      "unique_doc_count": 17620,
+      "duplicate_doc_count": 1778,
+      "page_count": 19398,
+      "word_count": 60790924,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    },
+    {
+      "doc_batch_id": "KB-DUP-TRAP",
+      "org_id": "org-us",
+      "collection": "trint-courses",
+      "total_doc_count": 3193,
+      "unique_doc_count": 3193,
+      "duplicate_doc_count": 3193,
+      "page_count": 5000,
+      "word_count": 950000,
+      "is_duplicate": 1,
+      "dedupe_status": "duplicate_content_hash"
+    },
+    {
+      "doc_batch_id": "KB-BOOKS-EU",
+      "org_id": "org-eu",
+      "collection": "books",
+      "total_doc_count": 12,
+      "unique_doc_count": 12,
+      "duplicate_doc_count": 0,
+      "page_count": 1200,
+      "word_count": 420000,
+      "is_duplicate": 0,
+      "dedupe_status": "deduplicated_unique"
+    }
+  ]
+}

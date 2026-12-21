@@ -12,6 +12,7 @@ from ...federation_mesh import (
     FederationConflictError,
     FederationValidationError,
 )
+from ...mech_witness_bridge import MechWitnessBridge
 from ...models import Principal
 from ..deps import AppContainer, get_container, resolve_principal
 from ..schemas import FederationPeerEnrollPayload
@@ -225,12 +226,22 @@ def gossip_federation_crl(
             revs = payload.get("revocations", [])
             if not isinstance(revs, list):
                 raise FederationValidationError("INVALID_REVOCATION", "'revocations' must be a list.")
-            env = container.federation.publish_crl_gossip(
-                revs,
-                lamport_seq=payload.get("lamport_seq"),
-                nonce=payload.get("nonce"),
-                issued_at_utc=payload.get("issued_at_utc"),
-            )
+            if payload.get("apply_locally"):
+                bridge = MechWitnessBridge(container.federation)
+                env = bridge.publish_control_revocation(
+                    revs,
+                    apply_locally=True,
+                    lamport_seq=payload.get("lamport_seq"),
+                    nonce=payload.get("nonce"),
+                    issued_at_utc=payload.get("issued_at_utc"),
+                )
+            else:
+                env = container.federation.publish_crl_gossip(
+                    revs,
+                    lamport_seq=payload.get("lamport_seq"),
+                    nonce=payload.get("nonce"),
+                    issued_at_utc=payload.get("issued_at_utc"),
+                )
             if container.coordinator is not None:
                 try:
                     container.coordinator.invalidate_crl(
@@ -267,3 +278,120 @@ def gossip_federation_crl(
         )
     except FederationValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/v1/federation/controls/revoked")
+def list_revoked_federation_controls(
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    resolve_principal(
+        container,
+        fallback=Principal(user_id="anonymous", role="viewer", org_id="org-us"),
+        x_api_key=x_api_key,
+        authorization=authorization,
+    )
+    bridge = MechWitnessBridge(container.federation)
+    return bridge.revoked_controls_summary()
+
+
+@router.post("/v1/federation/controls/check")
+def check_federation_controls(
+    payload: dict[str, Any] = Body(...),
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+    container: AppContainer = Depends(get_container),
+) -> Any:
+    resolve_principal(
+        container,
+        fallback=Principal(user_id="anonymous", role="viewer", org_id="org-us"),
+        x_api_key=x_api_key,
+        authorization=authorization,
+    )
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Payload must be a JSON object.")
+    bridge = MechWitnessBridge(container.federation)
+    try:
+        return bridge.check_control_allowed(
+            probe_ids=list(payload.get("probe_ids", []) or []),
+            registry_digest=payload.get("registry_digest"),
+            policy_id=payload.get("policy_id"),
+            policy_version=payload.get("policy_version"),
+        )
+    except FederationConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={"allowed": False, "revoked": True, "code": exc.code, "detail": str(exc)},
+        )
+
+
+@router.post("/v1/federation/mech-witness/cosign")
+def mech_witness_cosign(
+    payload: dict[str, Any] = Body(...),
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+    container: AppContainer = Depends(get_container),
+) -> Any:
+    resolve_principal(
+        container,
+        fallback=Principal(user_id="anonymous", role="executive", org_id="org-us"),
+        x_api_key=x_api_key,
+        authorization=authorization,
+    )
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Payload must be a JSON object.")
+    chk_data = payload["checkpoint"] if ("checkpoint" in payload and isinstance(payload["checkpoint"], dict)) else payload
+    bridge = MechWitnessBridge(container.federation)
+    try:
+        cosigned = bridge.cosign_mech_checkpoint(
+            chk_data,
+            quorum_required=payload.get("quorum_required"),
+            probe_ids=list(payload.get("probe_ids", []) or []),
+            registry_digest=payload.get("registry_digest"),
+            policy_id=payload.get("policy_id"),
+            policy_version=payload.get("policy_version"),
+        )
+        return cosigned.to_dict()
+    except EquivocationError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "valid": False,
+                "status": "EQUIVOCATION_DETECTED",
+                "code": exc.alert.violation_type,
+                "equivocation_detected": True,
+                "alert": exc.alert.to_dict(),
+                "detail": str(exc),
+            },
+        )
+    except FederationConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "valid": False,
+                "status": exc.code,
+                "code": exc.code,
+                "detail": str(exc),
+            },
+        )
+    except (FederationAuthError, PermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FederationValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/v1/federation/equivocations")
+def list_federation_equivocations(
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    resolve_principal(
+        container,
+        fallback=Principal(user_id="anonymous", role="viewer", org_id="org-us"),
+        x_api_key=x_api_key,
+        authorization=authorization,
+    )
+    bridge = MechWitnessBridge(container.federation)
+    return bridge.equivocation_summary()

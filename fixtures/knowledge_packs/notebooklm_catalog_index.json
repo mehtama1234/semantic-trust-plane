@@ -1,0 +1,119 @@
+{
+  "schema": "semantic-trust-plane.knowledge-fixture.v1",
+  "source_repo": "notebooklm-knowledge-hub",
+  "concept_id": "concept.notebooklm_hub_synthesized_catalog",
+  "epistemic_class": "policy_only",
+  "table": "fact_notebooklm_catalog",
+  "documents": [
+    {
+      "doc_id": "nlm-doc-001",
+      "title": "NotebookLM Master Synthesis Catalog Taxonomy",
+      "source_repo": "notebooklm-knowledge-hub",
+      "concept_id": "concept.notebooklm_hub_synthesized_catalog",
+      "epistemic_class": "policy_only",
+      "section": "Taxonomy & Tier Architecture",
+      "content": "NotebookLM Knowledge Hub indexes 810 notebooks and 13,044 sources in notebooks_master.yaml across 6 domains, 22 themes, and 58 subthemes (repo -> subfolder -> subtheme, tier mega/mid/small), enforcing status IN (active-workstream, synthesized) and isolating 34 empty cleanup_candidate notebooks.",
+      "doc_sha256": "9ba5eb92817933b7e72387ae3c02f9207503f6f557f4d44ebe31d2304eba784d"
+    },
+    {
+      "doc_id": "nlm-doc-002",
+      "title": "NotebookLM Account Credential & Cleanup Boundary",
+      "source_repo": "notebooklm-knowledge-hub",
+      "concept_id": "concept.notebooklm_hub_synthesized_catalog",
+      "epistemic_class": "policy_only",
+      "section": "Cleanup & Auth Guardrails",
+      "content": "Cross-account NotebookLM catalog audits forbid exposing account_cookie or session_token and block incompatible comparisons between cleanup_candidate and active-workstream notebooks.",
+      "doc_sha256": "a6bbc7b5fd2bcc80b58938b8c7e300a3b16b57104bac05506818b8f6b856e49b"
+    }
+  ],
+  "rows": [
+    {
+      "catalog_entry_id": "NLM-AISCI-US",
+      "org_id": "org-us",
+      "repo": "ai-for-sciences-gh",
+      "subfolder": "self-driving-labs-and-wetlab",
+      "subtheme": "wetlab-automation-and-regulatory",
+      "tier": "mega",
+      "status": "active-workstream",
+      "notebook_count": 45,
+      "source_count": 1030
+    },
+    {
+      "catalog_entry_id": "NLM-AIHW-US",
+      "org_id": "org-us",
+      "repo": "ai-hardware-analysis",
+      "subfolder": "chips-gpus-and-architecture",
+      "subtheme": "silicon-architecture-and-chiplets",
+      "tier": "mega",
+      "status": "active-workstream",
+      "notebook_count": 50,
+      "source_count": 3861
+    },
+    {
+      "catalog_entry_id": "NLM-FRONTIER-US",
+      "org_id": "org-us",
+      "repo": "frontier-ai-llm-systems",
+      "subfolder": "inference-and-rag",
+      "subtheme": "disaggregated-and-efficient-inference",
+      "tier": "mid",
+      "status": "synthesized",
+      "notebook_count": 345,
+      "source_count": 2566
+    },
+    {
+      "catalog_entry_id": "NLM-MATH-US",
+      "org_id": "org-us",
+      "repo": "math-physics-foundations",
+      "subfolder": "differential-geometry-and-physics",
+      "subtheme": "information-geometry-and-pde",
+      "tier": "mid",
+      "status": "synthesized",
+      "notebook_count": 69,
+      "source_count": 845
+    },
+    {
+      "catalog_entry_id": "NLM-FIN-US",
+      "org_id": "org-us",
+      "repo": "finance-ma-markets-adtech",
+      "subfolder": "valuation-and-ma",
+      "subtheme": "intrinsic-valuation-and-credit",
+      "tier": "mega",
+      "status": "active-workstream",
+      "notebook_count": 293,
+      "source_count": 4150
+    },
+    {
+      "catalog_entry_id": "NLM-LEAD-US",
+      "org_id": "org-us",
+      "repo": "leadership-ops-communication",
+      "subfolder": "executive-communication",
+      "subtheme": "enterprise-operating-cadence",
+      "tier": "small",
+      "status": "synthesized",
+      "notebook_count": 8,
+      "source_count": 592
+    },
+    {
+      "catalog_entry_id": "NLM-CLEANUP-TRAP",
+      "org_id": "org-us",
+      "repo": "frontier-ai-llm-systems",
+      "subfolder": "staging",
+      "subtheme": "empty-unverified",
+      "tier": "small",
+      "status": "cleanup_candidate",
+      "notebook_count": 34,
+      "source_count": 0
+    },
+    {
+      "catalog_entry_id": "NLM-EU-01",
+      "org_id": "org-eu",
+      "repo": "ai-for-sciences-gh",
+      "subfolder": "eu-labs",
+      "subtheme": "regulatory-compliance",
+      "tier": "mid",
+      "status": "active-workstream",
+      "notebook_count": 18,
+      "source_count": 320
+    }
+  ]
+}

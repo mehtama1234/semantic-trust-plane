@@ -63,7 +63,8 @@ WitnessVerificationStatus = Literal[
 ]
 
 _VALID_PEER_STATUSES: frozenset[str] = frozenset({"PENDING", "ENROLLED", "REVOKED", "QUARANTINED"})
-_VALID_GOSSIP_KINDS: frozenset[str] = frozenset({"claim", "key", "delegation_token"})
+_VALID_GOSSIP_KINDS: frozenset[str] = frozenset({"claim", "key", "delegation_token", "probe", "policy"})
+_CONTROL_GOSSIP_KINDS: frozenset[str] = frozenset({"probe", "policy"})
 
 
 # ---------------------------------------------------------------------------
@@ -1105,6 +1106,7 @@ class FederationMeshManager:
         self._local_quarantined = False
         self._outgoing_lamport_seq = 0
         self._federation_revoked_tokens: dict[str, dict[str, Any]] = {}
+        self._revoked_controls: dict[tuple[str, str], dict[str, Any]] = {}
 
         if sqlite_path is not None:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1113,6 +1115,7 @@ class FederationMeshManager:
             self._conn = sqlite3.connect(":memory:", check_same_thread=False)
 
         self._init_schema()
+        self._load_revoked_controls()
 
     def close(self) -> None:
         with self._lock:
@@ -1178,9 +1181,111 @@ class FederationMeshManager:
                 received_at_utc TEXT NOT NULL,
                 PRIMARY KEY (node_id, nonce)
             );
+
+            CREATE TABLE IF NOT EXISTS federation_revoked_controls (
+                kind TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                revoked_by TEXT NOT NULL,
+                issuer_org_id TEXT NOT NULL,
+                revoked_utc TEXT NOT NULL,
+                PRIMARY KEY (kind, target_id)
+            );
             """
         )
         self._conn.commit()
+
+    def _load_revoked_controls(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                rows = self._conn.execute(
+                    "SELECT kind, target_id, reason, revoked_by, issuer_org_id, revoked_utc "
+                    "FROM federation_revoked_controls"
+                ).fetchall()
+                for row in rows:
+                    kind = str(row[0])
+                    target_id = str(row[1])
+                    self._revoked_controls[(kind, target_id)] = {
+                        "kind": kind,
+                        "target_id": target_id,
+                        "reason": str(row[2]),
+                        "revoked_by": str(row[3]),
+                        "issuer_org_id": str(row[4]),
+                        "revoked_utc": str(row[5]),
+                    }
+            if self._storage is not None:
+                eff_tenant = self._eff_tenant()
+                for rec in self._storage.list_records("federation_revoked_controls", eff_tenant):
+                    kind = str(rec.get("kind", "")).strip()
+                    target_id = str(rec.get("target_id", "")).strip()
+                    if kind in _CONTROL_GOSSIP_KINDS and target_id:
+                        self._revoked_controls[(kind, target_id)] = {
+                            "kind": kind,
+                            "target_id": target_id,
+                            "reason": str(rec.get("reason", "revoked_by_federation")),
+                            "revoked_by": str(rec.get("revoked_by", self.node_id)),
+                            "issuer_org_id": str(rec.get("issuer_org_id", self.org_id)),
+                            "revoked_utc": str(rec.get("revoked_utc", "")),
+                        }
+
+    def record_control_revocation(
+        self,
+        *,
+        kind: str,
+        target_id: str,
+        reason: str = "revoked_by_federation",
+        revoked_by: str | None = None,
+        issuer_org_id: str | None = None,
+        revoked_utc: str | None = None,
+        commit: bool = True,
+    ) -> dict[str, Any]:
+        clean_kind = str(kind).strip()
+        clean_target = str(target_id).strip()
+        if clean_kind not in _CONTROL_GOSSIP_KINDS:
+            raise FederationValidationError(
+                "INVALID_REVOCATION",
+                f"Control revocation kind must be one of {sorted(_CONTROL_GOSSIP_KINDS)}, got {kind!r}.",
+            )
+        if not clean_target:
+            raise FederationValidationError("INVALID_REVOCATION", "Control target_id must be non-empty.")
+
+        entry = {
+            "kind": clean_kind,
+            "target_id": clean_target,
+            "reason": str(reason or "revoked_by_federation"),
+            "revoked_by": str(revoked_by or self.node_id),
+            "issuer_org_id": str(issuer_org_id or self.org_id),
+            "revoked_utc": str(revoked_utc or _utc_now_iso()),
+        }
+        with self._lock:
+            self._revoked_controls[(clean_kind, clean_target)] = dict(entry)
+            if self._storage is not None:
+                eff_tenant = self._eff_tenant()
+                self._storage.put_record(
+                    "federation_revoked_controls",
+                    eff_tenant,
+                    f"{clean_kind}:{clean_target}",
+                    {**entry, "tenant_id": eff_tenant},
+                )
+            assert self._conn is not None
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO federation_revoked_controls (
+                    kind, target_id, reason, revoked_by, issuer_org_id, revoked_utc
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry["kind"],
+                    entry["target_id"],
+                    entry["reason"],
+                    entry["revoked_by"],
+                    entry["issuer_org_id"],
+                    entry["revoked_utc"],
+                ),
+            )
+            if commit:
+                self._conn.commit()
+        return dict(entry)
 
     def _safe_append_ledger(self, payload: dict[str, Any]) -> tuple[int, str] | None:
         """Append to self.ledger ONLY if local ledger integrity (including on-disk SQLite) is intact."""
@@ -2325,7 +2430,17 @@ class FederationMeshManager:
 
         with self._lock:
             peer = self.get_peer(env.sender_node_id)
-            if peer is None or peer.status != "ENROLLED":
+            if peer is None:
+                raise FederationAuthError(
+                    "UNTRUSTED_NODE",
+                    f"Gossip sender '{env.sender_node_id}' is not an ENROLLED peer.",
+                )
+            if peer.status == "QUARANTINED":
+                raise FederationConflictError(
+                    "PEER_BLOCKED",
+                    f"Gossip sender '{env.sender_node_id}' is QUARANTINED and blocked from CRL gossip.",
+                )
+            if peer.status != "ENROLLED":
                 raise FederationAuthError(
                     "UNTRUSTED_NODE",
                     f"Gossip sender '{env.sender_node_id}' is not an ENROLLED peer.",
@@ -2450,6 +2565,16 @@ class FederationMeshManager:
                         applied.append({"kind": "delegation_token", **rev_res})
                     else:
                         applied.append(dict(self._federation_revoked_tokens[target_id]))
+                elif kind in _CONTROL_GOSSIP_KINDS:
+                    entry = self.record_control_revocation(
+                        kind=kind,
+                        target_id=target_id,
+                        reason=reason,
+                        revoked_by=revoked_by,
+                        issuer_org_id=issuer_org_id,
+                        commit=False,
+                    )
+                    applied.append(entry)
 
             payload_sha = sha256_hex(canonical_json_bytes(env.signing_body()))
             self._conn.execute(
@@ -2500,3 +2625,68 @@ class FederationMeshManager:
                 revoked, _ = self.delegation_manager.is_revoked(token_id)
                 return revoked
             return False
+
+    def is_probe_revoked(self, target_id: str) -> bool:
+        clean_id = str(target_id).strip()
+        if not clean_id:
+            return False
+        with self._lock:
+            if ("probe", clean_id) in self._revoked_controls:
+                return True
+            if self._storage is not None:
+                rec = self._storage.get_record(
+                    "federation_revoked_controls",
+                    self._eff_tenant(),
+                    f"probe:{clean_id}",
+                )
+                if rec is not None:
+                    self._revoked_controls[("probe", clean_id)] = dict(rec)
+                    return True
+            if self._conn is not None:
+                row = self._conn.execute(
+                    "SELECT 1 FROM federation_revoked_controls WHERE kind = 'probe' AND target_id = ?",
+                    (clean_id,),
+                ).fetchone()
+                if row is not None:
+                    return True
+            return False
+
+    def is_policy_revoked(self, target_id: str) -> bool:
+        clean_id = str(target_id).strip()
+        if not clean_id:
+            return False
+        with self._lock:
+            if ("policy", clean_id) in self._revoked_controls:
+                return True
+            if self._storage is not None:
+                rec = self._storage.get_record(
+                    "federation_revoked_controls",
+                    self._eff_tenant(),
+                    f"policy:{clean_id}",
+                )
+                if rec is not None:
+                    self._revoked_controls[("policy", clean_id)] = dict(rec)
+                    return True
+            if self._conn is not None:
+                row = self._conn.execute(
+                    "SELECT 1 FROM federation_revoked_controls WHERE kind = 'policy' AND target_id = ?",
+                    (clean_id,),
+                ).fetchone()
+                if row is not None:
+                    return True
+            return False
+
+    def list_revoked_controls(self, kind: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            if kind is not None and kind not in _CONTROL_GOSSIP_KINDS:
+                raise FederationValidationError(
+                    "INVALID_REVOCATION",
+                    f"Unsupported control kind {kind!r}; expected one of {sorted(_CONTROL_GOSSIP_KINDS)}.",
+                )
+            items = [
+                dict(entry)
+                for (entry_kind, _), entry in self._revoked_controls.items()
+                if kind is None or entry_kind == kind
+            ]
+            items.sort(key=lambda item: (item["kind"], item["target_id"]))
+            return items
