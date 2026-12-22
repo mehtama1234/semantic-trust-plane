@@ -1,0 +1,12 @@
+# Semantic Trust Plane (v8.0.0) — Live Pages Index
+
+> Cryptographically verifiable enterprise knowledge & semantic control plane.
+
+## Live Interactive & Distributable Pages
+- Live Signal-Desk Studio: https://mehtama1234.github.io/semantic-trust-plane/
+- 10-Chapter Plain-Language Whitepaper (HTML/PDF): https://mehtama1234.github.io/semantic-trust-plane/whitepaper.html
+- 14-Slide Architecture & System Design Deck (HTML/PDF): https://mehtama1234.github.io/semantic-trust-plane/architecture-deck.html
+- 12-Slide Investor Pitch Deck (HTML/PDF): https://mehtama1234.github.io/semantic-trust-plane/investor-deck.html
+- 10-Slide Product Keynote Deck (HTML/PDF): https://mehtama1234.github.io/semantic-trust-plane/product-deck.html
+- Frozen OpenAPI 3.1 Spec (75 paths): https://mehtama1234.github.io/semantic-trust-plane/openapi.json
+- Repository & Agent Guide (AGENTS.md): https://github.com/mehtama1234/semantic-trust-plane

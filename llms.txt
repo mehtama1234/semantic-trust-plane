@@ -1,0 +1,28 @@
+# Semantic Trust Plane (v8.0.0)
+
+> A cryptographically verifiable enterprise knowledge & semantic control plane that locks human-written rules (OKF) to tested calculations (Apache Ossie), screens live text/tool/voice/robot streams in flight, requires named human sign-off for real-world actions, and records tamper-evident 3-witness receipts verifiable offline.
+
+## Core Documentation
+- [README.md](./README.md): Overview, live links, and 60-second quickstart
+- [AGENTS.md](./AGENTS.md): Complete repository map, commands, and invariants for AI coding agents
+- [ARCHITECTURE.md](./ARCHITECTURE.md): Plain-language end-to-end architecture, system design decisions, data structures, and design patterns
+- [CONTRIBUTING.md](./CONTRIBUTING.md): Contributor setup, testing, and PR checklist
+
+## Plain-Language Monograph, Buyer Pack & Distributable Decks
+- [10-Chapter Plain-Language Whitepaper (HTML/PDF)](https://mehtama1234.github.io/semantic-trust-plane/whitepaper.html)
+- [14-Slide Architecture & System Design Deck (HTML/PDF)](https://mehtama1234.github.io/semantic-trust-plane/architecture-deck.html)
+- [12-Slide Investor Pitch Deck (HTML/PDF)](https://mehtama1234.github.io/semantic-trust-plane/investor-deck.html)
+- [10-Slide Product & Technical Deck (HTML/PDF)](https://mehtama1234.github.io/semantic-trust-plane/product-deck.html)
+- [Plain-Language Field Guide 2026–2031 (Markdown)](./docs/FIELD_GUIDE_2026_2031.md)
+- [Enterprise Buyer & Pilot Guide (Markdown)](./docs/ENTERPRISE_BUYER_GUIDE.md)
+
+## Live Interactive Studio & Machine Contracts
+- [Live Signal-Desk Product Studio](https://mehtama1234.github.io/semantic-trust-plane/)
+- [OpenAPI 3.1 Schema (75 paths)](./docs/openapi.json)
+- [TypeScript SDK](./sdk/typescript/)
+- [Kubernetes Helm Chart & HA Compose](./deploy/)
+
+## 5-Minute Runnable Vertical Starters
+- [01_finance_zero_drift.py](./examples/01_finance_zero_drift.py): Zero-drift OKF + Apache Ossie verification
+- [02_clinical_hipaa_stream.py](./examples/02_clinical_hipaa_stream.py): Split-packet PII masking & zero-raw-audio receipt
+- [03_robot_safety_envelope.py](./examples/03_robot_safety_envelope.py): 50 Nm physical actuator safety clamp
