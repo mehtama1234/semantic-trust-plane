@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Why AI Assistants Guess Wrong at Work — Master Whitepaper (2026–2031) · Semantic Trust Plane v8.0</title>
+  <style>
+    :root {
+      --page: #f3ede2;
+      --paper: #fbf7f0;
+      --sand: #ece4d6;
+      --ink: #2b2622;
+      --muted: #5c534b;
+      --line: #d4c8b8;
+      --rust: #9a4a22;
+      --espresso: #3b312b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 16px;
+      line-height: 1.65;
+    }
+    .wrap {
+      max-width: 920px;
+      margin: 32px auto;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-top: 4px solid var(--rust);
+      padding: 40px 48px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .btn {
+      background: var(--paper);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      padding: 9px 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+    }
+    .btn-primary {
+      background: var(--espresso);
+      color: var(--paper);
+      border-color: var(--espresso);
+    }
+    h1 {
+      font-size: 36px;
+      line-height: 1.15;
+      margin: 8px 0 12px;
+      font-weight: 500;
+    }
+    h2 {
+      font-size: 23px;
+      line-height: 1.25;
+      margin: 32px 0 10px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      font-weight: 600;
+    }
+    .abstract {
+      background: var(--page);
+      border-left: 4px solid var(--rust);
+      padding: 16px 20px;
+      margin: 18px 0 24px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 14px 0;
+    }
+    .card {
+      background: var(--page);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--rust);
+      padding: 14px 16px;
+    }
+    .card strong {
+      display: block;
+      margin-bottom: 4px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      font-size: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    th, td {
+      border: 1px solid var(--line);
+      padding: 10px 12px;
+      text-align: left;
+    }
+    th { background: var(--sand); }
+    pre {
+      background: var(--page);
+      border: 1px solid var(--line);
+      padding: 14px 16px;
+      font-family: Consolas, Menlo, monospace;
+      font-size: 14px;
+      overflow-x: auto;
+    }
+    .honesty {
+      background: var(--sand);
+      border-left: 4px solid var(--espresso);
+      padding: 14px 18px;
+      margin-top: 14px;
+    }
+    @media (max-width: 720px) {
+      .wrap { padding: 22px 18px; margin: 0; }
+      .grid { grid-template-columns: 1fr; }
+      h1 { font-size: 28px; }
+    }
+    @media print {
+      body { background: #fff; }
+      .wrap { border: none; margin: 0; padding: 0; max-width: 100%; }
+      .no-print { display: none !important; }
+      h2, .card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="topbar">
+      <span>Semantic Trust Plane v8.0 · Plain-Language Field Guide &amp; Master Whitepaper (2026–2031)</span>
+      <div class="no-print">
+        <a class="btn" href="./investor-deck.html">Investor Deck (12)</a>
+        <a class="btn" href="./index.html">Live Studio</a>
+        <button class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
+      </div>
+    </div>
+
+    <h1>Why AI Assistants Guess Wrong at Work — <em>and How to Make Every Answer Provably Safe</em></h1>
+    <p><em>Written in everyday English for non-technical leaders, operators, investors, and engineers · Zero jargon · 10 Chapters</em></p>
+
+    <div class="abstract">
+      <strong>In Plain English:</strong> Modern AI assistants write clear sentences, yet companies struggle to trust them with financial numbers, patient records, phone support, or factory robots. The reason is simple: we ask a word-guessing machine to remember company rules, invent database math on the spot, protect personal privacy, and respect safety limits all at once. <strong>Semantic Trust Plane</strong> separates those jobs cleanly using four mechanical checks: a <strong>Sealed Recipe Book</strong>, a <strong>Live Safety Valve</strong>, a <strong>Human Sign-Off Gate</strong>, and a <strong>Three-Witness Receipt Book</strong>.
+    </div>
+
+    <h2>§1. What Problem Is Being Solved?</h2>
+    <p>Ask a smart new employee on day one: "What was our net revenue last quarter?" Hand them raw tables without explaining which accounts are internal tests or how refunds are subtracted, and they will produce a confident, wrong number. Four everyday failures keep enterprise AI stuck in small pilots:</p>
+    <div class="grid">
+      <div class="card"><strong>1. Silent Math Drift</strong>Written finance policy says one thing while AI writes a different database formula. Nobody catches it until an audit.</div>
+      <div class="card"><strong>2. Mid-Sentence Privacy Leaks</strong>An assistant prints or speaks a tax ID, email, or medical note before anyone can stop it.</div>
+      <div class="card"><strong>3. Unchecked Real-World Actions</strong>One bad guess on a refund, patient chart, or robot arm causes immediate financial or physical harm.</div>
+      <div class="card"><strong>4. Unprovable Audit Logs</strong>A plain log stored on one company's own server cannot prove to an outside auditor that it was never edited later.</div>
+    </div>
+
+    <h2>§2. Why Is This Problem Genuinely Hard?</h2>
+    <ul>
+      <li><strong>Language models predict likely words, not exact rules.</strong> Even 95% consistency means 1 in 20 answers is quietly wrong.</li>
+      <li><strong>Checking after the reply finishes is too late.</strong> Words, phone audio, and motor commands stream out piece by piece; private data can split across packets, and a robot move cannot be undone.</li>
+      <li><strong>Rules change every month.</strong> Without an automatic lock between the written rule and live code, documentation drifts within weeks.</li>
+    </ul>
+
+    <h2>§3. State of the Art Today: Four Approaches &amp; Where Each Breaks</h2>
+    <table>
+      <thead>
+        <tr><th>Current Approach</th><th>What It Does Well</th><th>Where It Breaks Down</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Prompt Guardrails</strong></td><td>Filters obvious bad words in chat text.</td><td>Checks prose <em>after</em> the SQL math is already wrong; no offline proof.</td></tr>
+        <tr><td><strong>Proprietary BI Semantic Layers</strong></td><td>Locks revenue math inside one vendor's tool.</td><td>Vendor lock-in; cannot guard live voice, multi-agent tools, or robots.</td></tr>
+        <tr><td><strong>Data Catalogs &amp; RAG Memory</strong></td><td>Lifts accuracy from ~41% to ~81% by finding docs.</td><td>Still asks AI to interpret text each time; zero lock against drift.</td></tr>
+        <tr><td><strong>Single-Server Audit Logs</strong></td><td>Records events internally.</td><td>Outside auditors have no proof the company never edited its own log.</td></tr>
+        <tr><td><strong>Semantic Trust Plane (v8.0)</strong></td><td><strong>Locks rules to math (98%), screens live streams, requires human sign-off, and co-signs 3-witness offline receipts.</strong></td><td>Honest limit: proves rules were followed; does not replace human judgment or fix bad source data.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>§4. How the Solution Works (Four Everyday Building Blocks)</h2>
+    <div class="grid">
+      <div class="card"><strong>1. Sealed Recipe Book (OKF + Apache Ossie)</strong>Humans write rules in plain text; a SHA-256 digital seal locks them to tested formulas across 5 databases. Any unapproved edit halts execution.</div>
+      <div class="card"><strong>2. Live Safety Valve (Streaming Guard)</strong>Checks every outgoing word, phone turn, tool call, or robot command in flight — masking private data or clamping unsafe motor force in milliseconds.</div>
+      <div class="card"><strong>3. Named Human Sign-Off Gate</strong>AI can read and draft freely, but real-world side effects (money, patient charts, hardware) require named specialist approval.</div>
+      <div class="card"><strong>4. Three-Witness Receipt Book</strong>Three independent checkers co-sign an append-only receipt chain so nobody can quietly rewrite history later.</div>
+    </div>
+
+    <h2>§5. Six Real-World Fields Transformed End-to-End</h2>
+    <div class="grid">
+      <div class="card"><strong>Finance &amp; Accounting</strong>Locks net revenue and margin rules to tested SQL; eliminates silent drift and saves hundreds of audit hours per quarter.</div>
+      <div class="card"><strong>Healthcare &amp; Hospitals</strong>Masks split-packet patient identifiers mid-stream and requires clinician sign-off for HIPAA &amp; FDA 21 CFR Part 11 readiness.</div>
+      <div class="card"><strong>Phone &amp; Voice Support</strong>Screens live spoken turns in milliseconds, masks account numbers on the spot, and retains zero raw audio.</div>
+      <div class="card"><strong>Robotics &amp; Factories</strong>Enforces hard physical limits (e.g., 50 Nm max force) ahead of motors, clamping overloads to 0 Nm SAFE_STOP with permanent receipts.</div>
+      <div class="card"><strong>Multi-Assistant Teams</strong>Attaches shrinking permission passes across every handoff so a sub-agent can never gain more power than the human principal.</div>
+      <div class="card"><strong>Cross-Company Audits (B2B)</strong>Lets Company A prove compliance to Company B or a regulator offline in seconds with zero raw customer rows shared.</div>
+    </div>
+
+    <h2>§6. Where the Field Is Headed: Next 3–5 Years (2026–2031)</h2>
+    <ul>
+      <li><strong>2026:</strong> Locked rulebooks replace prompt guessing for enterprise analytics and clinical summaries.</li>
+      <li><strong>2027:</strong> Live stream valves and signed audit logs become mandatory under EU AI Act, HIPAA, and financial oversight.</li>
+      <li><strong>2028:</strong> Multi-assistant permission passes become standard security infrastructure across ERP, CRM, and messaging tools.</li>
+      <li><strong>2029:</strong> Insurers require verifiable hardware safety envelopes and emergency-stop receipts for industrial and medical robots.</li>
+      <li><strong>2030–2031:</strong> Machine-to-machine proof exchange automates vendor compliance reviews across global supply chains.</li>
+    </ul>
+
+    <h2>§7. Commercial Opportunities &amp; Business Model</h2>
+    <div class="grid">
+      <div class="card"><strong>Community Open Core (Free · Apache-2.0)</strong>Single-node control plane, OKF + Ossie compiler, SDKs, CLI, MCP, and Signal-Desk Studio. Drives zero-friction developer adoption.</div>
+      <div class="card"><strong>Enterprise HA Platform (Annual License)</strong>Multi-tenant Postgres HA ledger, Redis distributed limits, AWS/GCP/Vault KMS rotation, SSO/RBAC, 5 live compliance packs, and 24/7 SLA.</div>
+      <div class="card"><strong>Federated Witness &amp; B2B Proof Network</strong>Managed independent witness nodes and cross-company proof exchange for banks, insurers, and healthcare networks.</div>
+      <div class="card"><strong>Regulated Vertical Packs</strong>Ready-to-run rulebooks and safety envelopes for Finance, Clinical, Voice Ops, and Industrial Robotics.</div>
+    </div>
+
+    <h2>§8. Honest Limits</h2>
+    <div class="honesty">
+      <strong>What This Software Does Not Replace:</strong> Digital seals and witness receipts prove <em>which rule ran</em>, <em>that private fields were masked</em>, and <em>that the audit record was never edited afterward</em>. They do not replace licensed doctors, certified accountants, legal counsel, or safety engineers, and cannot catch inaccurate numbers typed into a source spreadsheet before ingestion.
+    </div>
+
+    <h2>§9. Get Started in 60 Seconds</h2>
+    <pre>pip install semantic-trust-plane==8.0.0
+trustplane doctor --mode=prod
+uvicorn semantic_trust_plane.server:app --port 8000</pre>
+  </main>
+</body>
+</html>
