@@ -144,6 +144,7 @@
     .lbl-sm { font-size: 11.5px; fill: #5c534b; }
     .lbl-b { font-size: 13px; font-weight: 700; fill: #2b2622; }
     .lbl-w { font-size: 12.5px; font-weight: 700; fill: #fbf7f0; }
+    .lbl-wsub { font-size: 11.5px; fill: #e8cdb8; }
     .lbl-r { font-size: 12px; font-weight: 700; fill: #9a4a22; }
     @media (max-width: 860px) {
       .grid { grid-template-columns: 1fr; }
@@ -206,7 +207,7 @@
             <line x1="230" y1="244" x2="230" y2="258" stroke="#9a4a22" stroke-width="2"/>
             <rect x="30" y="258" width="400" height="48" rx="4" fill="#3b312b" stroke="#3b312b" stroke-width="1.5"/>
             <text x="230" y="279" text-anchor="middle" class="lbl-w">5. Permanent Receipt Book &amp; 3-Witness Mesh</text>
-            <text x="230" y="296" text-anchor="middle" font-size="11.5" fill="#e8cdb8">Append-Only Chain · Offline Auditor Verification · B2B Proofs</text>
+            <text x="230" y="296" text-anchor="middle" class="lbl-wsub">Append-Only Chain · Offline Auditor Verification · B2B Proofs</text>
           </svg>
           <div class="diagram-cap">Figure 1 · Five-layer end-to-end control plane architecture</div>
         </div>
@@ -229,7 +230,7 @@
           </ul>
         </div>
         <div class="diagram-box">
-          <svg viewBox="0 0 460 300" role="img" aria-label="Millisecond latency waterfall chart totaling 35 ms">
+          <svg viewBox="0 0 490 300" role="img" aria-label="Millisecond latency waterfall chart totaling 35 ms">
             <text x="16" y="26" class="lbl-b">p99 Latency Budget (Total: 35 ms)</text>
             <line x1="150" y1="40" x2="150" y2="265" stroke="#d4c8b8" stroke-width="1"/>
             <line x1="295" y1="40" x2="295" y2="265" stroke="#d4c8b8" stroke-dasharray="3 3"/>
@@ -256,7 +257,7 @@
 
             <text x="142" y="240" text-anchor="end" class="lbl-sm">5. Sign &amp; Chain Receipt</text>
             <rect x="386" y="224" width="49" height="22" rx="2" fill="#3b312b"/>
-            <text x="439" y="240" class="lbl-sm">6 ms</text>
+            <text x="441" y="240" class="lbl-sm">6 ms</text>
           </svg>
           <div class="diagram-cap">Figure 2 · Deterministic latency waterfall (no second LLM judge in the hot path)</div>
         </div>
@@ -457,7 +458,7 @@
 
             <rect x="115" y="18" width="230" height="50" rx="4" fill="#3b312b"/>
             <text x="230" y="40" text-anchor="middle" class="lbl-w">Signed Merkle Root (Height 48)</text>
-            <text x="230" y="57" text-anchor="middle" font-size="11.5" fill="#e8cdb8">Co-signed by 3 Independent Witnesses</text>
+            <text x="230" y="57" text-anchor="middle" class="lbl-wsub">Co-signed by 3 Independent Witnesses</text>
           </svg>
           <div class="diagram-cap">Figure 6 · Linked receipt chain + Merkle root checkpoint structure</div>
         </div>
@@ -499,7 +500,7 @@
 
             <rect x="52" y="202" width="356" height="48" rx="4" fill="#3b312b"/>
             <text x="230" y="224" text-anchor="middle" class="lbl-w">Emitted Safe Output: "Email [REDACTED_EMAIL] OK"</text>
-            <text x="230" y="241" text-anchor="middle" font-size="11.5" fill="#e8cdb8">zero_raw_pii = true · zero_raw_audio = true</text>
+            <text x="230" y="241" text-anchor="middle" class="lbl-wsub">zero_raw_pii = true · zero_raw_audio = true</text>
           </svg>
           <div class="diagram-cap">Figure 7 · Bounded tail-holdback stream buffer prevents cross-packet leaks</div>
         </div>
@@ -540,8 +541,8 @@
 
             <rect x="242" y="146" width="198" height="104" rx="4" fill="#3b312b"/>
             <text x="341" y="172" text-anchor="middle" class="lbl-w">4. Tamper-Evident Receipts</text>
-            <text x="341" y="194" text-anchor="middle" font-size="11.5" fill="#e8cdb8">Append-only signed audit trail</text>
-            <text x="341" y="222" text-anchor="middle" font-size="11.5" fill="#e8cdb8">Zero raw PII or audio retained</text>
+            <text x="341" y="194" text-anchor="middle" class="lbl-wsub">Append-only signed audit trail</text>
+            <text x="341" y="222" text-anchor="middle" class="lbl-wsub">Zero raw PII or audio retained</text>
 
             <line x1="230" y1="16" x2="230" y2="254" stroke="#9a4a22" stroke-width="2" stroke-dasharray="5 4"/>
             <line x1="16" y1="135" x2="444" y2="135" stroke="#9a4a22" stroke-width="2" stroke-dasharray="5 4"/>
@@ -617,12 +618,12 @@
             <rect x="14" y="100" width="208" height="72" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
             <text x="26" y="122" class="lbl-r">3. CHAIN OF RESPONSIBILITY</text>
             <text x="26" y="140" class="lbl-b">Live Stream Guard</text>
-            <text x="26" y="158" class="lbl-sm">Revoke → Budget → Bounds → PII Mask</text>
+            <text x="26" y="158" class="lbl-sm">Revoke → Budget → Bounds → Mask</text>
 
             <rect x="238" y="100" width="208" height="72" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
             <text x="250" y="122" class="lbl-r">4. PLUGIN REGISTRY</text>
             <text x="250" y="140" class="lbl-b">Python entry_points</text>
-            <text x="250" y="158" class="lbl-sm">Custom KMS, storage &amp; compliance packs</text>
+            <text x="250" y="158" class="lbl-sm">Custom KMS, storage &amp; packs</text>
 
             <rect x="14" y="184" width="208" height="72" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="1.5"/>
             <text x="26" y="206" class="lbl-r">5. CIRCUIT BREAKER</text>
@@ -668,7 +669,7 @@
 
             <circle cx="360" cy="188" r="38" fill="#9a4a22"/>
             <text x="360" y="184" text-anchor="middle" class="lbl-w">Node C</text>
-            <text x="360" y="200" text-anchor="middle" font-size="11" fill="#fbf7f0">FORK! 409</text>
+            <text x="360" y="200" text-anchor="middle" class="lbl-wsub">FORK! 409</text>
 
             <rect x="135" y="122" width="190" height="34" rx="4" fill="#ece4d6" stroke="#3b312b"/>
             <text x="230" y="143" text-anchor="middle" class="lbl-b">5 / 5 Tamper Tests Caught</text>
