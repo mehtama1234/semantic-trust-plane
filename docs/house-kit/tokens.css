@@ -1,0 +1,114 @@
+/* house-kit tokens.css: colour (light and dark), type, spacing, motion. Link this FIRST; everything else reads from it.
+   Palette: warm paper, a lighter card, espresso, ink, sand, and rust. No green anywhere (guards/token_guard.py fails on it).
+   Rust marks the ONE thing in focus on a page or drawing, and nothing else. Never use it as a status or result colour.
+   Fonts are NOT bundled. Each stack names a face, then safe fallbacks; self-host the faces you license, or accept the fallbacks. */
+
+:root{
+  /* ---- colour: light = warm paper ---- */
+  --paper:#f4ede1;          /* the page */
+  --card:#fbf8f2;           /* a raised sheet: cards, dialogs, figure plates */
+  --sand:#ece3d3;           /* a quiet band or ground */
+  --espresso:#2a1f19;       /* dark blocks, stamps, the rail */
+  --ink:#211a16;            /* text and edges */
+  --mute:#54493f;           /* secondary text */
+  --quiet:#6b5f54;          /* captions, notes (still 4.5:1 on paper) */
+  --line:#dccfba;           /* hairlines */
+  --line-strong:#b9a98f;    /* stronger rules, dark fills in drawings */
+  --rust:#9b4019;           /* the one thing in focus */
+  --rust-wash:#f6e9dc;      /* a pale ground for a rust hatch */
+  --on-dark:#f4ede1;        /* text on espresso */
+  --hair:color-mix(in srgb,var(--ink) 14%,transparent);
+  --hair-2:color-mix(in srgb,var(--ink) 28%,transparent);
+  --hatch-line:#7d7268;     /* "not known / not run" hatch */
+  --hatch-ground:#efe7da;
+  --face-top:#fbf8f2;--face-left:#ebe3d6;--face-right:#ddd3c4;   /* drawing face tones */
+  --shadow-sheet:0 1px 0 rgba(42,31,25,.05),0 24px 48px -26px rgba(42,31,25,.38);
+  --shadow-lift:0 1px 0 rgba(42,31,25,.06),0 6px 14px -8px rgba(42,31,25,.35);   /* v2: a callout label, a lens */
+  --bar:#2a1f19;            /* v2: the app bar: espresso */
+  --on-bar:#f4ede1;--on-bar-mute:#cdbfad;--bar-line:#4a3a30;
+  --side:#ece3d3;           /* v2: the board's right-hand column */
+  --wax:#2a1f19;            /* v2: a seal is pressed in espresso wax, never rust */
+  --hatch-w:1.25px;         /* v2: hatch line width (wider in dark so it survives on near-black) */
+  color-scheme:light;
+
+  /* ---- type ---- */
+  --font-display:"Source Serif 4","Iowan Old Style",Charter,"Bitstream Charter","Palatino Linotype",Georgia,serif;   /* headlines, answers, display figures */
+  --font-read:"Source Serif 4","Iowan Old Style",Charter,"Bitstream Charter",Georgia,serif;                         /* reading text */
+  --font-ui:Inter,"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;                                     /* labels, buttons, pills, rows */
+  --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;           /* title blocks, scale ticks, part numbers */
+  /* one scale; nothing else sets a font size. rem, so the reader's setting still works */
+  --t-label:.875rem;        /* 14px: the smallest text; never go under it */
+  --t-body:1rem;            /* 16px: UI, notes, captions */
+  --t-read:1.125rem;        /* 18px: reading text */
+  --t-lede:1.3125rem;       /* 21px */
+  --t-h3:1.375rem;
+  --t-h2:clamp(1.625rem,1.2rem + 1.4vw,2.125rem);
+  --t-h1:clamp(2.125rem,1.4rem + 3vw,3.5rem);
+  --t-num:clamp(2.5rem,1.6rem + 4vw,4.5rem);   /* an answer numeral */
+  --t-board:clamp(1.875rem,1.15rem + 2.3vw,2.875rem);   /* v2: a board's headline (one line at 1440) */
+  --t-panel:clamp(1.5rem,1.2rem + .9vw,2rem);           /* v2: a card panel's title */
+  --t-display:clamp(2.5rem,1.9rem + 1.9vw,3.5rem);      /* v2: a display figure in a count row */
+  --track-kicker:.16em;                                 /* v2: letter spacing of mono capitals (kickers, count labels) */
+  --measure:62ch;
+
+  /* ---- spacing: an 8px scale, with a half step ---- */
+  --s0:4px;--s1:8px;--s15:12px;--s2:16px;--s3:24px;--s4:32px;--s5:48px;--s6:64px;--s7:96px;
+  --gutter:16px;            /* the page's side gutter on a phone; never less */
+  --page-w:1040px;
+  --hit:44px;               /* minimum tap target, both ways */
+  --r:6px;
+  --bar-h:56px;             /* v2: the dark app bar */
+  --side-w:400px;           /* v2: a board's right-hand panel at desktop */
+
+  /* ---- focus ---- */
+  --ring:2px solid var(--ink);--ring-off:3px;
+
+  /* ---- motion: six named motions use these (see README, "Motion") ---- */
+  --t1:160ms;--t2:320ms;--t3:640ms;--t-press:80ms;
+  --ease:cubic-bezier(.16,1,.3,1);          /* arrive */
+  --ease-in:cubic-bezier(.7,0,.84,0);       /* leave, press */
+  --ease-pen:cubic-bezier(.45,0,.55,1);     /* a steady pen: drawing a line */
+  --stagger:40ms;
+}
+
+/* ---- dark = an instrument panel. Rust stays rust (a darker burnt orange, never coral): the same hue, lifted only enough to read on near-black.
+        Hatching gets a lighter, wider line so it stays visible on near-black. By the reader's system setting, unless the page pins light with data-theme=light;
+        or pinned dark with data-theme=dark. The two blocks below must stay identical. ---- */
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --paper:#0f0b09;--card:#1a1411;--sand:#221a16;--espresso:#2a211b;--ink:#f1e6d6;--mute:#cdbfad;--quiet:#ab9d8b;
+  --line:#3b3029;--line-strong:#5a4a3e;--rust:#c8622f;--rust-wash:#33200f;--on-dark:#f1e6d6;
+  --hatch-line:#9a8d7e;--hatch-ground:#1f1813;--hatch-w:1.5px;
+  --face-top:#41362c;--face-left:#2e251e;--face-right:#1f1814;
+  --shadow-sheet:0 1px 0 rgba(255,255,255,.05) inset,0 0 0 1px #000,0 30px 70px -30px rgba(0,0,0,.9);
+  --shadow-lift:0 0 0 1px #000,0 8px 18px -8px rgba(0,0,0,.8);
+  --bar:#060403;--on-bar:#f1e6d6;--on-bar-mute:#ab9d8b;--bar-line:#3b3029;--side:#15100d;--wax:#f1e6d6;
+  color-scheme:dark}}
+:root[data-theme=dark]{
+  --paper:#0f0b09;--card:#1a1411;--sand:#221a16;--espresso:#2a211b;--ink:#f1e6d6;--mute:#cdbfad;--quiet:#ab9d8b;
+  --line:#3b3029;--line-strong:#5a4a3e;--rust:#c8622f;--rust-wash:#33200f;--on-dark:#f1e6d6;
+  --hatch-line:#9a8d7e;--hatch-ground:#1f1813;--hatch-w:1.5px;
+  --face-top:#41362c;--face-left:#2e251e;--face-right:#1f1814;
+  --shadow-sheet:0 1px 0 rgba(255,255,255,.05) inset,0 0 0 1px #000,0 30px 70px -30px rgba(0,0,0,.9);
+  --shadow-lift:0 0 0 1px #000,0 8px 18px -8px rgba(0,0,0,.8);
+  --bar:#060403;--on-bar:#f1e6d6;--on-bar-mute:#ab9d8b;--bar-line:#3b3029;--side:#15100d;--wax:#f1e6d6;
+  color-scheme:dark}
+
+/* ---- base: the page itself ---- */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:72px;scrollbar-color:var(--hair-2) var(--paper)}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t-read)/1.6 var(--font-read);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
+::selection{background:var(--ink);color:var(--paper)}
+:focus-visible{outline:var(--ring);outline-offset:var(--ring-off)}
+h1,h2,h3{font-family:var(--font-display);font-weight:400;letter-spacing:-.01em;text-wrap:balance;margin:0 0 var(--s15)}
+h1{font-size:var(--t-h1);line-height:1.05}
+h2{font-size:var(--t-h2);line-height:1.15}
+h3{font-size:var(--t-h3);line-height:1.25}
+p{margin:0 0 var(--s2);text-wrap:pretty;max-width:var(--measure)}
+a{color:inherit;text-decoration-color:var(--hair-2);text-underline-offset:4px}
+a:hover{text-decoration-color:var(--ink)}
+img,svg{max-width:100%}
+
+/* ---- reduced motion: every last frame is the resting picture ---- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}

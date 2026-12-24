@@ -1,0 +1,82 @@
+/* Semantic Trust Plane: page layout for the standalone docs pages (whitepaper, architecture deck).
+   Layout and spacing only; every colour, size and face comes from house-kit/tokens.css. No raw hex, no green. */
+
+/* ---- reading page (whitepaper) ---- */
+.st-doc{max-width:calc(var(--measure) + 2 * var(--gutter));margin:0 auto;padding:var(--s5) var(--gutter) var(--s7)}
+.st-doc .hk-kicker{margin-bottom:var(--s2)}
+.st-doc h1{font:400 var(--t-h1)/1.1 var(--font-display);letter-spacing:-.01em;margin:0 0 var(--s2)}
+.st-doc h1 em{font-style:italic}
+.st-sub{color:var(--mute);margin:0 0 var(--s4)}
+.st-doc h2{font:500 var(--t-h2)/1.2 var(--font-display);margin:var(--s6) 0 var(--s2);padding-top:var(--s3);border-top:1px solid var(--line)}
+.st-doc p,.st-doc li{max-width:var(--measure)}
+.st-doc li{margin-bottom:var(--s1)}
+.st-doc .abstract,.st-doc .honesty{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:var(--s3);margin:var(--s3) 0;box-shadow:var(--shadow-sheet)}
+.st-doc .honesty{background:var(--sand);border-style:dashed;box-shadow:none}
+.st-doc .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:var(--s2);margin:var(--s3) 0}
+.st-doc .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:var(--s2) var(--s3);font-size:var(--t-body);line-height:1.55}
+.st-doc .card strong{display:block;font:600 var(--t-body)/1.35 var(--font-ui);margin-bottom:var(--s1)}
+.st-doc table{width:100%;border-collapse:collapse;margin:var(--s3) 0;font:400 var(--t-body)/1.45 var(--font-ui);background:var(--card);border:1px solid var(--line)}
+.st-doc th,.st-doc td{padding:var(--s15);border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.st-doc th{font:500 var(--t-label)/1.3 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mute);background:var(--sand)}
+.st-doc pre{background:var(--espresso);color:var(--on-dark);font:400 var(--t-label)/1.7 var(--font-mono);padding:var(--s3);border-radius:var(--r);overflow-x:auto;white-space:pre-wrap}
+.st-doc .hk-figure{margin:var(--s4) 0}
+.st-print{border:0;cursor:pointer}
+
+@media (max-width:760px){
+  .st-doc{padding-top:var(--s4)}
+  .st-doc table,.st-doc thead,.st-doc tbody,.st-doc tr,.st-doc td{display:block}
+  .st-doc thead{position:absolute;left:-9999px}
+  .st-doc tr{border-bottom:1px solid var(--line-strong);padding:var(--s1) 0}
+  .st-doc td{border:0;padding:var(--s0) var(--s2)}
+  .st-doc td:first-child{font-weight:600}
+}
+@media print{
+  .st-doc{max-width:none;padding:0}
+  .hk-skip{display:none}
+}
+@media (min-width:1000px){.st-doc .hk-figure{margin-left:calc(-1 * var(--s6));margin-right:calc(-1 * var(--s6))}}
+
+/* ---- slide deck (architecture deck) ---- */
+.deck{max-width:1120px;margin:0 auto;padding:var(--s4) var(--gutter) var(--s6);display:flex;flex-direction:column;gap:var(--s4)}
+.st-deck-k{margin-bottom:calc(-1 * var(--s2))}
+.slide{background:var(--card);border:1px solid var(--line);border-top:2px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow-sheet);padding:var(--s4) var(--s5);min-height:580px;display:flex;flex-direction:column;justify-content:space-between;gap:var(--s2)}
+.slide .kicker{display:flex;justify-content:space-between;gap:var(--s15);font:500 var(--t-label)/1.4 var(--font-mono);letter-spacing:var(--track-kicker);text-transform:uppercase;color:var(--mute)}
+.slide .grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.15fr);gap:var(--s4);align-items:center}
+.slide h1,.slide h2{font:400 var(--t-h2)/1.16 var(--font-display);margin:var(--s1) 0 var(--s15);letter-spacing:-.005em}
+.slide h1 em,.slide h2 em{font-style:italic}
+.slide .lead{font-size:var(--t-read);line-height:1.55;color:var(--mute);margin:0 0 var(--s2)}
+.slide .points{margin:0;padding-left:var(--s3);display:flex;flex-direction:column;gap:var(--s1);font-size:var(--t-body);line-height:1.5}
+.diagram-box{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:var(--s15)}
+.diagram-box>svg{width:100%;height:auto;display:block}
+.diagram-box .hk-figure{margin:0}
+.diagram-box .hk-stage{min-width:0}
+.diagram-cap{margin-top:var(--s1);font:400 var(--t-label)/1.4 var(--font-ui);color:var(--mute);text-align:center}
+.slide .foot{border-top:1px solid var(--line);padding-top:var(--s15);display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s1) var(--s3);font:400 var(--t-label)/1.4 var(--font-ui);color:var(--mute)}
+
+/* the hand-drawn slide diagrams: every colour is a token, so dark mode needs no second drawing.
+   Known gap: their label sizes are in drawing units and stay as drawn (11.5-13); at 14 they overflow their boxes. */
+.diagram-box svg text{font-family:var(--font-ui);fill:var(--ink)}
+.diagram-box .lbl-sm{font-size:11.5px;fill:var(--mute)}
+.diagram-box .lbl-b{font-size:13px;font-weight:700;fill:var(--ink)}
+.diagram-box .lbl-w{font-size:12.5px;font-weight:700;fill:var(--paper)}
+.diagram-box .lbl-wsub{font-size:11.5px;fill:var(--paper)}
+.diagram-box .lbl-r{font-size:12px;font-weight:700;font-style:italic;fill:var(--ink)}
+.f-card{fill:var(--card)}.f-sand{fill:var(--sand)}.f-esp{fill:var(--ink)}.f-rust{fill:var(--rust)}.f-wash{fill:var(--rust-wash)}
+.s-esp{stroke:var(--ink)}.s-line{stroke:var(--line-strong)}.s-rust{stroke:var(--rust)}
+
+@media (max-width:860px){
+  .slide{padding:var(--s3) var(--s2);min-height:auto}
+  .slide .grid{grid-template-columns:minmax(0,1fr)}
+  /* keep the slide diagrams at their drawn size so their labels stay readable; the box scrolls, never the page */
+  .diagram-box{overflow-x:auto}
+  .diagram-box>svg{min-width:460px}
+}
+@media print{
+  @page{size:landscape;margin:.35in}
+  .no-print{display:none!important}
+  .deck{margin:0;padding:0;max-width:100%;gap:0}
+  .slide{break-after:page;min-height:6.5in;box-shadow:none}
+}
+@media (max-width:480px){.st-long{display:none}}
+.st-layers ol{margin:0;padding:0;list-style:none;display:grid;gap:var(--s1);font:400 var(--t-label)/1.45 var(--font-ui);color:var(--mute)}
+.st-layers b{display:block;color:var(--ink);font-weight:600}
