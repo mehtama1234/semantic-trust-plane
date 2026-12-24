@@ -3,8 +3,8 @@
 @font-face{font-family:'Inter Tight';font-style:normal;font-weight:400 500;font-display:swap;src:url(/static/fonts/InterTight.woff2) format('woff2')}
 @font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:400 500;font-display:swap;src:url(/static/fonts/JetBrainsMono.woff2) format('woff2')}
 
-/* S2S style: VOICE work: a technical drawing set for an AI security product family
-   IDEA a drafted scale model on a ground plate, with title block, leaders and figure captions (S2S kit)
+/* style: VOICE work: a technical drawing set for an AI security product family
+   IDEA a drafted scale model on a ground plate, with title block, leaders and figure captions (kit)
    PICTURE the 2.5D model: trust plane as the plate, firewall gate in rust, probe token travelling the route
    COLOUR page #f4ede1, paper, sand, line, ink; rust for the firewall only
    TYPE Fraunces headlines with an italic turn, Inter Tight body, JetBrains Mono figures and labels

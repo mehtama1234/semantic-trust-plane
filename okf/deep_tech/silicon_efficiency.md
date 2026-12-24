@@ -20,4 +20,4 @@ action_boundary: read_only
 # Pre-Silicon Simulated TOPS/W (OKF Institutional Policy)
 
 ## Business Meaning ("The Why")
-Pre-silicon simulated TOPS/W from Sense-to-Silicon and EdgeForge-MAX. Strictly simulated: never eligible_for_measured until P05 board bring-up.
+Pre-silicon simulated TOPS/W from drawing-set and EdgeForge-MAX. Strictly simulated: never eligible_for_measured until P05 board bring-up.

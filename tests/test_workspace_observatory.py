@@ -67,8 +67,8 @@ ADDITIONAL_OKF_REPOS = [
 
 PHASE3_ONBOARDED_PACKS = {
     "ai-hardware-analysis": {
-        "concept_id": "concept.s2s_presilicon_simulation_boundary",
-        "ossie_model": "ossie/s2s_epistemic_boundary.yaml",
+        "concept_id": "concept.guide_presilicon_simulation_boundary",
+        "ossie_model": "ossie/guide_epistemic_boundary.yaml",
         "epistemic_class": "simulated",
         "execution_boundary": "read_only",
     },

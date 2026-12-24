@@ -1,4 +1,4 @@
-"""Browser smoke test for the S2S governance studio served at GET /.
+"""Browser smoke test for the Guide governance studio served at GET /.
 
 Skipped unless the optional `playwright` package and a Chromium build are available:
     pip install -e ".[e2e]" && playwright install chromium
@@ -42,7 +42,7 @@ def base_url() -> Iterator[str]:
     deadline = time.time() + 10
     while not server.started and time.time() < deadline:
         time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}/s2s/"
+    yield f"http://127.0.0.1:{port}/guide/"
     server.should_exit = True
     thread.join(timeout=5)
 
