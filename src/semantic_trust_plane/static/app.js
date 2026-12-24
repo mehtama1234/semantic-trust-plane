@@ -1,4 +1,4 @@
-/* Semantic Trust Plane studio (S2S style). Talks only to this server. */
+/* Semantic Trust Plane studio (style). Talks only to this server. */
 "use strict";
 {
 const $ = (s, r = document) => r.querySelector(s);
@@ -9,7 +9,7 @@ let ls = null; try { ls = window.localStorage; ls.getItem('x'); } catch (e) { ls
 const lsGet = (k) => { try { return ls ? ls.getItem(k) : null; } catch (e) { return null; } };
 const lsSet = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (e) {} };
 
-/* ---------- S2S primitives (ported from S2SKit: block, plate, ghost, cyl, leader, dial, titleblock) ---------- */
+/* ---------- primitives (ported from DrawingKit: block, plate, ghost, cyl, leader, dial, titleblock) ---------- */
 const CO = 0.8660254;
 const f1 = (v) => Math.round(v * 10) / 10;
 const P = (q) => f1(q[0]) + ' ' + f1(q[1]);
