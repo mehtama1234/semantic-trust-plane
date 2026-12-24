@@ -1,0 +1,62 @@
+/* drawkit.css: styles for drawkit drawings. Uses only the tokens in ../tokens.css (so light and dark both work).
+   Rust (--dk-focus) is for the ONE thing the drawing is about; everything else is ink and paper. */
+:root{--dk-hatch:var(--hatch-line,#7d7268);--dk-hatch-bg:var(--hatch-ground,#efe7da);--dk-shadow:var(--quiet,#6b5f54);--dk-focus:var(--rust,#9b4019);--dk-focus-bg:var(--rust-wash,#f6e9dc)}
+.dk{display:block;width:100%;height:auto;overflow:visible;color:var(--ink)}
+.dk polygon,.dk path,.dk line,.dk circle,.dk ellipse{vector-effect:non-scaling-stroke}
+.dk .e{stroke:var(--ink);stroke-width:1.25;stroke-linejoin:round;stroke-linecap:round}
+.dk .ft{fill:var(--face-top)}.dk .fl{fill:var(--face-left)}.dk .fr{fill:var(--face-right)}.dk .fd{fill:var(--line-strong)}
+.dk path.tb{vector-effect:none;fill:none;stroke-linecap:round;stroke-linejoin:round}.dk .tb-o{stroke:var(--ink)}.dk .tb-i{stroke:var(--face-top)}
+.dk .ln{fill:none;stroke:var(--ink);stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.dk .ln-fill{fill:none;stroke:var(--quiet);stroke-width:.75}
+.dk .lq{fill:none;stroke:var(--quiet);stroke-width:1;stroke-linecap:round}
+.dk .dash{fill:none;stroke:var(--quiet);stroke-width:1.25;stroke-dasharray:1 5;stroke-linecap:round}
+.dk .sh{fill:url(#dk-shade) transparent;stroke:none}
+.dk .gp{fill:color-mix(in srgb,var(--ink) 3%,transparent);stroke:var(--hair-2);stroke-width:1}
+.dk .tex{fill:url(#dk-hatch) var(--hatch-ground)}
+/* the one thing in focus: a rust hatch on a pale warm ground with a dashed rust edge; never a solid rust area */
+.dk .focus polygon{fill:url(#dk-focus);stroke:var(--rust);stroke-width:1.3}
+.dk text{font:500 .875rem var(--font-mono);fill:var(--ink);letter-spacing:.02em}
+.dk .lead{fill:none;stroke:var(--quiet);stroke-width:1}
+.dk .dot{fill:var(--ink)}
+:root[data-theme=dark] .dk .e{stroke-width:1.1}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .dk .e{stroke-width:1.1}}
+
+/* ---- version 2: board-quality parts (slab, ghost, halo, callouts, figure plate). Tokens only. ---- */
+.dk .gl{fill:none;stroke:var(--hair-2);stroke-width:.8}
+.dk .side-h{fill:url(#dk-side);stroke:none;pointer-events:none}
+.dk .ghost{fill:none;stroke:var(--mute);stroke-width:1.25;stroke-dasharray:5 4;stroke-linecap:round}
+.dk .halo{fill:none;stroke:var(--rust);stroke-width:1.25;stroke-dasharray:4 3}
+.dk .win{fill:var(--card);stroke:var(--ink);stroke-width:1}
+.dk .glass{fill:color-mix(in srgb,var(--card) 55%,transparent);stroke:var(--ink);stroke-width:1}
+.dk .wax{fill:var(--wax)}.dk .wax-r{fill:none;stroke:var(--paper);stroke-width:1;opacity:.75}
+.dk .co-l{fill:none;stroke:var(--mute);stroke-width:1}
+.dk .co-d{fill:var(--ink)}
+.dk .co-l.co-f{stroke:var(--rust)}.dk .co-d.co-f{fill:var(--rust)}
+
+/* the stage holds the drawing and its HTML callout labels; labels sit at --x/--y (percent of the drawing) */
+.hk-drawn{margin:0;overflow-x:clip}   /* a label never makes the page scroll sideways; premium.js slides labels inside first */
+.hk-stage{position:relative}
+.hk-stage>.dk{display:block;width:100%;height:auto}
+.hk-cos{position:absolute;inset:0;pointer-events:none}
+.hk-co{position:absolute;left:var(--x);top:var(--y);display:inline-flex;align-items:center;gap:var(--s1);white-space:nowrap;
+  padding:var(--s0) var(--s15) var(--s0) var(--s0);background:var(--card);border:1.25px solid var(--ink);border-radius:4px;box-shadow:var(--shadow-lift);
+  font:400 var(--t-label)/1.5 var(--font-ui);color:var(--ink);transform:translate(calc(-50% + var(--dx,0px)),-100%)}
+.hk-co[data-side=below]{transform:translate(calc(-50% + var(--dx,0px)),0)}
+.hk-co[data-side=left]{transform:translate(calc(-100% + var(--dx,0px)),-50%)}
+.hk-co[data-side=right]{transform:translate(var(--dx,0px),-50%)}
+.hk-co b{font-weight:600}
+.hk-co__v{color:var(--mute)}
+.hk-co__k{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--paper);font:500 var(--t-label)/1 var(--font-mono)}
+.hk-co[data-state=focus]{border-color:var(--rust);color:var(--rust)}
+.hk-co[data-state=focus] .hk-co__k{background:var(--rust);color:var(--card)}
+.hk-co[data-state=focus] .hk-co__v{color:var(--rust)}
+.hk-co[data-state=notrun]{border-style:dashed;border-color:var(--mute);background:repeating-linear-gradient(135deg,var(--hatch-ground) 0 5px,color-mix(in srgb,var(--hatch-line) 22%,var(--hatch-ground)) 5px 6px);box-shadow:none}
+.hk-co[data-state=notrun] .hk-co__k{background:transparent;color:var(--ink);border:1.25px dashed var(--ink)}
+@media (max-width:700px){
+  .hk-co__v,.hk-co[data-phone=off],.dk .co-off{display:none}
+  .hk-co{padding-right:var(--s1)}
+}
+/* the FIG plate: number, a short caption, and exactly one evidence label */
+.hk-figplate{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s15);margin-top:var(--s15);font:400 var(--t-body)/1.4 var(--font-ui);color:var(--mute)}
+.hk-figplate__n{font:500 var(--t-label)/1 var(--font-mono);letter-spacing:var(--track-kicker);color:var(--ink);border:1.25px solid var(--ink);padding:var(--s0) var(--s1)}
+.hk-figplate .hk-label{margin-left:auto}

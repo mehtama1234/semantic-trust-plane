@@ -4,177 +4,36 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Semantic Trust Plane v8.0 — 14-Slide End-to-End Architecture &amp; System Design Deck</title>
-  <style>
-    :root {
-      --page: #f3ede2;
-      --paper: #fbf7f0;
-      --sand: #ece4d6;
-      --ink: #2b2622;
-      --muted: #5c534b;
-      --line: #d4c8b8;
-      --rust: #9a4a22;
-      --espresso: #3b312b;
-      --peach: #e8cdb8;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--page);
-      color: var(--ink);
-      font-family: Georgia, "Times New Roman", serif;
-    }
-    .bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-      padding: 12px 24px;
-      background: var(--paper);
-      border-bottom: 1px solid var(--line);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      font-size: 14px;
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-    .bar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn {
-      background: var(--paper);
-      color: var(--ink);
-      border: 1px solid var(--line);
-      padding: 8px 13px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-    }
-    .btn-primary {
-      background: var(--espresso);
-      color: var(--paper);
-      border-color: var(--espresso);
-    }
-    .deck {
-      max-width: 1120px;
-      margin: 24px auto 56px;
-      padding: 0 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 30px;
-    }
-    .slide {
-      background: var(--paper);
-      border: 1px solid var(--line);
-      border-top: 5px solid var(--rust);
-      padding: 32px 40px;
-      min-height: 580px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 18px;
-    }
-    .kicker {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--rust);
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
-      gap: 28px;
-      align-items: center;
-    }
-    h1, h2 {
-      font-size: 31px;
-      line-height: 1.16;
-      margin: 8px 0 12px;
-      font-weight: 500;
-    }
-    .lead {
-      font-size: 16.5px;
-      line-height: 1.55;
-      color: var(--muted);
-      margin: 0 0 16px;
-    }
-    .points {
-      margin: 0;
-      padding-left: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font-size: 15px;
-      line-height: 1.5;
-    }
-    .diagram-box {
-      background: var(--page);
-      border: 1px solid var(--line);
-      padding: 14px;
-    }
-    .diagram-box svg {
-      width: 100%;
-      height: auto;
-      display: block;
-    }
-    .diagram-cap {
-      margin-top: 8px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      font-size: 13px;
-      color: var(--muted);
-      text-align: center;
-    }
-    .foot {
-      border-top: 1px solid var(--line);
-      padding-top: 10px;
-      display: flex;
-      justify-content: space-between;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      font-size: 13px;
-      color: var(--muted);
-    }
-    svg text {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      fill: #2b2622;
-    }
-    .lbl-sm { font-size: 11.5px; fill: #5c534b; }
-    .lbl-b { font-size: 13px; font-weight: 700; fill: #2b2622; }
-    .lbl-w { font-size: 12.5px; font-weight: 700; fill: #fbf7f0; }
-    .lbl-wsub { font-size: 11.5px; fill: #e8cdb8; }
-    .lbl-r { font-size: 12px; font-weight: 700; fill: #9a4a22; }
-    @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; }
-      .slide { padding: 22px 18px; min-height: auto; }
-      h1, h2 { font-size: 25px; }
-    }
-    @media print {
-      @page { size: landscape; margin: 0.35in; }
-      body { background: #fff; }
-      .no-print { display: none !important; }
-      .deck { margin: 0; padding: 0; max-width: 100%; gap: 0; }
-      .slide { break-after: page; page-break-after: always; min-height: 6.5in; }
-    }
-  </style>
+  <link rel="stylesheet" href="./house-kit/fonts.css" />
+  <link rel="stylesheet" href="./house-kit/tokens.css" />
+  <link rel="stylesheet" href="./house-kit/components.css" />
+  <link rel="stylesheet" href="./house-kit/drawkit/drawkit.css" />
+  <link rel="stylesheet" href="./house-kit/premium.css" />
+  <link rel="stylesheet" href="./site.css" />
+  <script src="./house-kit/premium.js"></script>
+  <script src="./house-kit/components.js" defer></script>
 </head>
 <body>
-  <header class="bar no-print">
-    <strong>Semantic Trust Plane v8.0 · 14-Slide Architecture &amp; System Design Deck</strong>
-    <div class="bar-actions">
-      <a class="btn" href="./whitepaper.html">Whitepaper</a>
-      <a class="btn" href="./investor-deck.html">Investor Deck (12)</a>
-      <a class="btn" href="./product-deck.html">Product Deck (10)</a>
-      <a class="btn" href="./index.html">Live Studio</a>
-      <button class="btn btn-primary" onclick="window.print()">Export 14-Slide PDF</button>
+  <!--HK:DEFS--><svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><pattern id="dk-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--dk-hatch-bg)"/><line x1="0" y1="0" x2="0" y2="6" style="stroke:var(--dk-hatch)" stroke-width="1"/></pattern><pattern id="dk-shade" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-30)"><line x1="0" y1="0" x2="0" y2="5" style="stroke:var(--dk-shadow)" stroke-width=".8" opacity=".6"/></pattern><pattern id="dk-focus" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" style="fill:var(--dk-focus-bg)"/><line x1="0" y1="0" x2="0" y2="5" style="stroke:var(--dk-focus)" stroke-width="1.3"/></pattern><pattern id="dk-side" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(60)"><line x1="0" y1="0" x2="0" y2="7" style="stroke:var(--dk-hatch);stroke-width:var(--hatch-w,1.25px)"/></pattern></defs></svg><!--/HK:DEFS-->
+  <a class="hk-skip" href="#main">Skip to the slides</a>
+  <header class="hk-appbar no-print">
+    <a class="hk-appbar__brand" href="./index.html"><b>Semantic Trust Plane</b><span>Architecture</span></a>
+    <nav class="hk-appbar__nav" aria-label="Pages">
+      <a href="./index.html">Live Studio</a>
+      <a href="./whitepaper.html">Whitepaper</a>
+      <a href="./architecture-deck.html" aria-current="page">Architecture</a>
+      <a href="./investor-deck.html">Investor Deck (12)</a>
+      <a href="./product-deck.html">Product Deck (10)</a>
+    </nav>
+    <div class="hk-appbar__end">
+      <button class="hk-appbar__act st-print" type="button" onclick="window.print()"><span>Export <span class="st-long">14-Slide </span>PDF</span></button>
     </div>
   </header>
 
-  <main class="deck">
+  <main id="main" class="deck">
+    <p class="hk-kicker st-deck-k"><span>Semantic Trust Plane v8.0 · 14-Slide Architecture &amp; System Design Deck</span></p>
     <!-- SLIDE 01 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>01 · END-TO-END SYSTEM MAP</span><span>01 / 14</span></div>
       <div class="grid">
         <div>
@@ -188,35 +47,21 @@
           </ul>
         </div>
         <div class="diagram-box">
-          <svg viewBox="0 0 460 320" role="img" aria-label="Five-layer end-to-end architecture stack">
-            <rect x="30" y="14" width="400" height="46" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
-            <text x="230" y="34" text-anchor="middle" class="lbl-b">1. Front Door &amp; ID Check</text>
-            <text x="230" y="50" text-anchor="middle" class="lbl-sm">FastAPI Gateway · Tenant Wall · Role Check · Rate Limit</text>
-            <line x1="230" y1="60" x2="230" y2="74" stroke="#9a4a22" stroke-width="2"/>
-            <rect x="30" y="74" width="400" height="48" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="2"/>
-            <text x="230" y="95" text-anchor="middle" class="lbl-b">2. Sealed Rulebook &amp; 5-Dialect Compiler</text>
-            <text x="230" y="111" text-anchor="middle" class="lbl-r">SHA-256 Lock · Zero Drift · Deterministic SQL</text>
-            <line x1="230" y1="122" x2="230" y2="136" stroke="#9a4a22" stroke-width="2"/>
-            <rect x="30" y="136" width="400" height="48" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
-            <text x="230" y="157" text-anchor="middle" class="lbl-b">3. Live Safety Valve (Streaming Guard)</text>
-            <text x="230" y="173" text-anchor="middle" class="lbl-sm">Text · Tool Calls · Voice (0 Raw Audio) · Robot 50 Nm Clamp</text>
-            <line x1="230" y1="184" x2="230" y2="198" stroke="#9a4a22" stroke-width="2"/>
-            <rect x="30" y="198" width="400" height="46" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
-            <text x="230" y="218" text-anchor="middle" class="lbl-b">4. 4-Wall Memory Vault &amp; Human Sign-Off Gate</text>
-            <text x="230" y="234" text-anchor="middle" class="lbl-sm">Isolated Chambers · Shrinking Agent Passes · Specialist Quorum</text>
-            <line x1="230" y1="244" x2="230" y2="258" stroke="#9a4a22" stroke-width="2"/>
-            <rect x="30" y="258" width="400" height="48" rx="4" fill="#3b312b" stroke="#3b312b" stroke-width="1.5"/>
-            <text x="230" y="279" text-anchor="middle" class="lbl-w">5. Permanent Receipt Book &amp; 3-Witness Mesh</text>
-            <text x="230" y="296" text-anchor="middle" class="lbl-wsub">Append-Only Chain · Offline Auditor Verification · B2B Proofs</text>
-          </svg>
-          <div class="diagram-cap">Figure 1 · Five-layer end-to-end control plane architecture</div>
+          <!--HK:FIG five-layers--><figure class="hk-figure hk-drawn " data-hk-loupe data-hk-first><div class="hk-stage" style="--ar:1.650"><svg class="dk" viewBox="-280.87 -192.20 555.68 336.80" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Five layers stacked from the front door at the top to the receipt book at the bottom"><title>Five layers stacked from the front door at the top to the receipt book at the bottom</title><polygon class="sh" points="0.0,19.6 121.2,89.6 36.4,138.6 -84.9,68.6"/><path class="dash" d="M-84.9 42.0L-84.9 -130.2"/><path class="dash" d="M36.4 112.0L36.4 -60.2"/><path class="dash" d="M121.2 63.0L121.2 -109.2"/><g data-sp="layer 5"><polygon class="ft e" points="0.0,-7.0 121.2,63.0 36.4,112.0 -84.9,42.0"/><polygon class="fl e" points="-84.9,49.0 36.4,119.0 36.4,112.0 -84.9,42.0"/><polygon class="fr e" points="121.2,70.0 36.4,119.0 36.4,112.0 121.2,63.0"/></g><g data-sp="layer 5"><polygon class="ln-fill" points="0.0,7.0 97.0,63.0 36.4,98.0 -60.6,42.0"/></g><g data-sp="layer 4"><polygon class="ft e" points="0.0,-51.8 121.2,18.2 36.4,67.2 -84.9,-2.8"/><polygon class="fl e" points="-84.9,4.2 36.4,74.2 36.4,67.2 -84.9,-2.8"/><polygon class="fr e" points="121.2,25.2 36.4,74.2 36.4,67.2 121.2,18.2"/></g><g data-sp="layer 4"><polygon class="ln-fill" points="0.0,-37.8 97.0,18.2 36.4,53.2 -60.6,-2.8"/></g><g data-sp="layer 3"><polygon class="ft e" points="0.0,-96.6 121.2,-26.6 36.4,22.4 -84.9,-47.6"/><polygon class="fl e" points="-84.9,-40.6 36.4,29.4 36.4,22.4 -84.9,-47.6"/><polygon class="fr e" points="121.2,-19.6 36.4,29.4 36.4,22.4 121.2,-26.6"/></g><g data-sp="layer 3"><polygon class="ln-fill" points="0.0,-82.6 97.0,-26.6 36.4,8.4 -60.6,-47.6"/></g><g data-sp="layer 2"><g class="focus"><polygon class="ft e" points="0.0,-141.4 121.2,-71.4 36.4,-22.4 -84.9,-92.4"/><polygon class="fl e" points="-84.9,-85.4 36.4,-15.4 36.4,-22.4 -84.9,-92.4"/><polygon class="fr e" points="121.2,-64.4 36.4,-15.4 36.4,-22.4 121.2,-71.4"/></g></g><g data-sp="layer 2"><polygon class="ln-fill" points="0.0,-127.4 97.0,-71.4 36.4,-36.4 -60.6,-92.4"/></g><g data-sp="layer 1"><polygon class="ft e" points="0.0,-186.2 121.2,-116.2 36.4,-67.2 -84.9,-137.2"/><polygon class="fl e" points="-84.9,-130.2 36.4,-60.2 36.4,-67.2 -84.9,-137.2"/><polygon class="fr e" points="121.2,-109.2 36.4,-60.2 36.4,-67.2 121.2,-116.2"/></g><g data-sp="layer 1"><polygon class="ln-fill" points="0.0,-172.2 97.0,-116.2 36.4,-81.2 -60.6,-137.2"/></g><path class="co-l co-off" d="M78.8 91.0L118.8 85.0"/><circle class="co-d co-off" cx="78.8" cy="91.0" r="2.6"/><path class="co-l co-off" d="M-84.9 0.7L-124.9 -5.3"/><circle class="co-d co-off" cx="-84.9" cy="0.7" r="2.6"/><path class="co-l" d="M78.8 1.4L118.8 -4.6"/><circle class="co-d" cx="78.8" cy="1.4" r="2.6"/><path class="co-l co-f" d="M-84.9 -88.9L-124.9 -94.9"/><circle class="co-d co-f" cx="-84.9" cy="-88.9" r="2.6"/><path class="co-l" d="M78.8 -88.2L118.8 -94.2"/><circle class="co-d" cx="78.8" cy="-88.2" r="2.6"/></svg><div class="hk-cos" aria-hidden="true"><span class="hk-co" data-side="right" data-phone="off" style="--x:71.93%;--y:82.30%"><span class="hk-co__k" aria-hidden="true">5</span><b>Receipt book</b></span><span class="hk-co" data-side="left" data-phone="off" style="--x:28.07%;--y:55.49%"><span class="hk-co__k" aria-hidden="true">4</span><b>Vault and sign-off</b></span><span class="hk-co" data-side="right" style="--x:71.93%;--y:55.70%"><span class="hk-co__k" aria-hidden="true">3</span><b>Live safety valve</b></span><span class="hk-co" data-side="left" data-state="focus" style="--x:28.07%;--y:28.89%"><span class="hk-co__k" aria-hidden="true">2</span><b>Sealed rulebook</b></span><span class="hk-co" data-side="right" style="--x:71.93%;--y:29.10%"><span class="hk-co__k" aria-hidden="true">1</span><b>Front door</b></span></div></div><ul class="hk-sr"><li>5: Receipt book</li><li>4: Vault and sign-off</li><li>3: Live safety valve</li><li>2: Sealed rulebook</li><li>1: Front door</li></ul><figcaption class="hk-figplate"><b class="hk-figplate__n">FIG. 1</b><span class="hk-figplate__t">Five-layer end-to-end control plane architecture</span><span class="hk-pill hk-label" data-hk-label>Illustrative</span></figcaption></figure><!--/HK:FIG five-layers-->
+          <details class="hk-fold st-layers"><summary><span>What each layer holds</span></summary><div class="hk-fold__body"><ol>
+            <li><b>1. Front Door &amp; ID Check</b> FastAPI Gateway · Tenant Wall · Role Check · Rate Limit</li>
+            <li><b>2. Sealed Rulebook &amp; 5-Dialect Compiler</b> SHA-256 Lock · Zero Drift · Deterministic SQL</li>
+            <li><b>3. Live Safety Valve (Streaming Guard)</b> Text · Tool Calls · Voice (0 Raw Audio) · Robot 50 Nm Clamp</li>
+            <li><b>4. 4-Wall Memory Vault &amp; Human Sign-Off Gate</b> Isolated Chambers · Shrinking Agent Passes · Specialist Quorum</li>
+            <li><b>5. Permanent Receipt Book &amp; 3-Witness Mesh</b> Append-Only Chain · Offline Auditor Verification · B2B Proofs</li>
+          </ol></div></details>
         </div>
       </div>
       <div class="foot"><span>Plain-language system map · Every layer has one clear responsibility</span><span>Semantic Trust Plane v8.0</span></div>
     </section>
 
     <!-- SLIDE 02 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>02 · MILLISECOND REQUEST JOURNEY</span><span>02 / 14</span></div>
       <div class="grid">
         <div>
@@ -232,31 +77,31 @@
         <div class="diagram-box">
           <svg viewBox="0 0 490 300" role="img" aria-label="Millisecond latency waterfall chart totaling 35 ms">
             <text x="16" y="26" class="lbl-b">p99 Latency Budget (Total: 35 ms)</text>
-            <line x1="150" y1="40" x2="150" y2="265" stroke="#d4c8b8" stroke-width="1"/>
-            <line x1="295" y1="40" x2="295" y2="265" stroke="#d4c8b8" stroke-dasharray="3 3"/>
-            <line x1="435" y1="40" x2="435" y2="265" stroke="#d4c8b8" stroke-dasharray="3 3"/>
+            <line class="s-line" x1="150" y1="40" x2="150" y2="265" stroke-width="1"/>
+            <line class="s-line" x1="295" y1="40" x2="295" y2="265" stroke-dasharray="3 3"/>
+            <line class="s-line" x1="435" y1="40" x2="435" y2="265" stroke-dasharray="3 3"/>
             <text x="150" y="282" text-anchor="middle" class="lbl-sm">0 ms</text>
             <text x="295" y="282" text-anchor="middle" class="lbl-sm">18 ms</text>
             <text x="435" y="282" text-anchor="middle" class="lbl-sm">35 ms</text>
 
             <text x="142" y="72" text-anchor="end" class="lbl-sm">1. Auth &amp; Tenant Wall</text>
-            <rect x="150" y="56" width="26" height="22" rx="2" fill="#3b312b"/>
+            <rect class="f-esp" x="150" y="56" width="26" height="22" rx="2"/>
             <text x="182" y="72" class="lbl-sm">3 ms</text>
 
             <text x="142" y="114" text-anchor="end" class="lbl-sm">2. SHA-256 Seal Check</text>
-            <rect x="176" y="98" width="34" height="22" rx="2" fill="#9a4a22"/>
+            <rect class="f-rust" x="176" y="98" width="34" height="22" rx="2"/>
             <text x="216" y="114" class="lbl-r">4 ms</text>
 
             <text x="142" y="156" text-anchor="end" class="lbl-sm">3. Locked SQL Exec</text>
-            <rect x="210" y="140" width="122" height="22" rx="2" fill="#3b312b"/>
+            <rect class="f-esp" x="210" y="140" width="122" height="22" rx="2"/>
             <text x="338" y="156" class="lbl-sm">15 ms</text>
 
             <text x="142" y="198" text-anchor="end" class="lbl-sm">4. Live Stream Valve</text>
-            <rect x="332" y="182" width="54" height="22" rx="2" fill="#9a4a22"/>
+            <rect class="f-esp" x="332" y="182" width="54" height="22" rx="2"/>
             <text x="392" y="198" class="lbl-r">7 ms</text>
 
             <text x="142" y="240" text-anchor="end" class="lbl-sm">5. Sign &amp; Chain Receipt</text>
-            <rect x="386" y="224" width="49" height="22" rx="2" fill="#3b312b"/>
+            <rect class="f-esp" x="386" y="224" width="49" height="22" rx="2"/>
             <text x="441" y="240" class="lbl-sm">6 ms</text>
           </svg>
           <div class="diagram-cap">Figure 2 · Deterministic latency waterfall (no second LLM judge in the hot path)</div>
@@ -266,7 +111,7 @@
     </section>
 
     <!-- SLIDE 03 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>03 · SYSTEM DESIGN DECISION #1</span><span>03 / 14</span></div>
       <div class="grid">
         <div>
@@ -280,7 +125,7 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 280" role="img" aria-label="Separation of Why OKF and How Apache Ossie bound by SHA-256 lock">
-            <rect x="18" y="28" width="175" height="160" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <rect class="f-card s-esp" x="18" y="28" width="175" height="160" rx="4" stroke-width="1.5"/>
             <text x="105" y="54" text-anchor="middle" class="lbl-b">Written Rule ("Why")</text>
             <text x="105" y="72" text-anchor="middle" class="lbl-r">okf/net_revenue.md</text>
             <text x="32" y="102" class="lbl-sm">• Exclude test accounts</text>
@@ -288,7 +133,7 @@
             <text x="32" y="142" class="lbl-sm">• Mask tax_id &amp; email</text>
             <text x="32" y="166" class="lbl-r">Seal: 1f83a496...</text>
 
-            <rect x="267" y="28" width="175" height="160" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <rect class="f-card s-esp" x="267" y="28" width="175" height="160" rx="4" stroke-width="1.5"/>
             <text x="354" y="54" text-anchor="middle" class="lbl-b">Math Blueprint ("How")</text>
             <text x="354" y="72" text-anchor="middle" class="lbl-r">ossie/revenue.yaml</text>
             <text x="281" y="102" class="lbl-sm">• SUM(gross - refund)</text>
@@ -296,11 +141,11 @@
             <text x="281" y="142" class="lbl-sm">• 5 SQL Dialects</text>
             <text x="281" y="166" class="lbl-r">Hash: 1f83a496...</text>
 
-            <line x1="193" y1="108" x2="267" y2="108" stroke="#9a4a22" stroke-width="3"/>
-            <circle cx="230" cy="108" r="22" fill="#9a4a22"/>
+            <line class="s-esp" x1="193" y1="108" x2="267" y2="108" stroke-width="3"/>
+            <circle class="f-rust" cx="230" cy="108" r="22"/>
             <text x="230" y="112" text-anchor="middle" class="lbl-w">LOCK</text>
 
-            <rect x="52" y="212" width="356" height="46" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="1.5"/>
+            <rect class="f-sand s-esp" x="52" y="212" width="356" height="46" rx="4" stroke-width="1.5"/>
             <text x="230" y="232" text-anchor="middle" class="lbl-b">1-Byte Mismatch = Instant HTTP 409 Stop</text>
             <text x="230" y="248" text-anchor="middle" class="lbl-sm">Documentation and live database math can never drift out of sync</text>
           </svg>
@@ -311,7 +156,7 @@
     </section>
 
     <!-- SLIDE 04 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>04 · SYSTEM DESIGN DECISION #2</span><span>04 / 14</span></div>
       <div class="grid">
         <div>
@@ -325,35 +170,35 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 280" role="img" aria-label="Fail-closed decision tree flowchart">
-            <rect x="150" y="12" width="160" height="36" rx="4" fill="#3b312b"/>
+            <rect class="f-esp" x="150" y="12" width="160" height="36" rx="4"/>
             <text x="230" y="34" text-anchor="middle" class="lbl-w">Incoming Request</text>
-            <line x1="230" y1="48" x2="230" y2="70" stroke="#3b312b" stroke-width="2"/>
+            <line class="s-esp" x1="230" y1="48" x2="230" y2="70" stroke-width="2"/>
 
-            <polygon points="230,70 320,104 230,138 140,104" fill="#fbf7f0" stroke="#9a4a22" stroke-width="2"/>
+            <polygon class="f-card s-rust" points="230,70 320,104 230,138 140,104" stroke-width="2"/>
             <text x="230" y="101" text-anchor="middle" class="lbl-b">Seal + Auth</text>
             <text x="230" y="116" text-anchor="middle" class="lbl-sm">100% Match?</text>
 
-            <line x1="320" y1="104" x2="364" y2="104" stroke="#9a4a22" stroke-width="2"/>
+            <line class="s-esp" x1="320" y1="104" x2="364" y2="104" stroke-width="2"/>
             <text x="342" y="96" text-anchor="middle" class="lbl-r">NO</text>
-            <rect x="364" y="82" width="84" height="44" rx="4" fill="#9a4a22"/>
+            <rect class="f-esp" x="364" y="82" width="84" height="44" rx="4"/>
             <text x="406" y="102" text-anchor="middle" class="lbl-w">STOP</text>
-            <text x="406" y="117" text-anchor="middle" font-size="11" fill="#fbf7f0">409 / 403</text>
+            <text class="f-card" x="406" y="117" text-anchor="middle" font-size="11">409 / 403</text>
 
-            <line x1="230" y1="138" x2="230" y2="162" stroke="#3b312b" stroke-width="2"/>
+            <line class="s-esp" x1="230" y1="138" x2="230" y2="162" stroke-width="2"/>
             <text x="248" y="154" class="lbl-sm">YES</text>
 
-            <polygon points="230,162 320,196 230,230 140,196" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <polygon class="f-card s-esp" points="230,162 320,196 230,230 140,196" stroke-width="1.5"/>
             <text x="230" y="193" text-anchor="middle" class="lbl-b">Inside Limits?</text>
             <text x="230" y="208" text-anchor="middle" class="lbl-sm">PII / 50 Nm / Budget</text>
 
-            <line x1="320" y1="196" x2="364" y2="196" stroke="#9a4a22" stroke-width="2"/>
+            <line class="s-esp" x1="320" y1="196" x2="364" y2="196" stroke-width="2"/>
             <text x="342" y="188" text-anchor="middle" class="lbl-r">NO</text>
-            <rect x="364" y="174" width="84" height="44" rx="4" fill="#9a4a22"/>
+            <rect class="f-esp" x="364" y="174" width="84" height="44" rx="4"/>
             <text x="406" y="194" text-anchor="middle" class="lbl-w">CLAMP</text>
-            <text x="406" y="209" text-anchor="middle" font-size="11" fill="#fbf7f0">0 Nm / Mask</text>
+            <text class="f-card" x="406" y="209" text-anchor="middle" font-size="11">0 Nm / Mask</text>
 
-            <line x1="140" y1="196" x2="104" y2="196" stroke="#3b312b" stroke-width="2"/>
-            <rect x="12" y="174" width="92" height="44" rx="4" fill="#ece4d6" stroke="#3b312b" stroke-width="1.5"/>
+            <line class="s-esp" x1="140" y1="196" x2="104" y2="196" stroke-width="2"/>
+            <rect class="f-sand s-esp" x="12" y="174" width="92" height="44" rx="4" stroke-width="1.5"/>
             <text x="58" y="194" text-anchor="middle" class="lbl-b">DELIVER</text>
             <text x="58" y="209" text-anchor="middle" class="lbl-sm">+ Signed Receipt</text>
           </svg>
@@ -364,7 +209,7 @@
     </section>
 
     <!-- SLIDE 05 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>05 · SYSTEM DESIGN DECISION #3</span><span>05 / 14</span></div>
       <div class="grid">
         <div>
@@ -377,35 +222,35 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 280" role="img" aria-label="Edge SQLite vs Cloud Postgres HA storage topology">
-            <rect x="14" y="18" width="186" height="244" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <rect class="f-card s-esp" x="14" y="18" width="186" height="244" rx="4" stroke-width="1.5"/>
             <text x="107" y="42" text-anchor="middle" class="lbl-b">Edge / Laptop Mode</text>
             <text x="107" y="58" text-anchor="middle" class="lbl-sm">Zero Setup · 60s Start</text>
-            <rect x="34" y="78" width="146" height="44" rx="3" fill="#ece4d6" stroke="#3b312b"/>
+            <rect class="f-sand s-esp" x="34" y="78" width="146" height="44" rx="3"/>
             <text x="107" y="104" text-anchor="middle" class="lbl-b">1× API Process</text>
-            <line x1="107" y1="122" x2="107" y2="152" stroke="#3b312b" stroke-width="1.5"/>
-            <rect x="34" y="152" width="146" height="44" rx="3" fill="#fbf7f0" stroke="#9a4a22" stroke-width="1.5"/>
+            <line class="s-esp" x1="107" y1="122" x2="107" y2="152" stroke-width="1.5"/>
+            <rect class="f-card s-rust" x="34" y="152" width="146" height="44" rx="3" stroke-width="1.5"/>
             <text x="107" y="178" text-anchor="middle" class="lbl-r">SQLite WAL File</text>
             <text x="107" y="232" text-anchor="middle" class="lbl-sm">Same rules &amp; APIs</text>
 
-            <rect x="220" y="18" width="226" height="244" rx="4" fill="#fbf7f0" stroke="#9a4a22" stroke-width="2"/>
+            <rect class="f-card s-esp" x="220" y="18" width="226" height="244" rx="4" stroke-width="2"/>
             <text x="333" y="42" text-anchor="middle" class="lbl-b">Enterprise Cloud HA</text>
             <text x="333" y="58" text-anchor="middle" class="lbl-r">Helm Chart · Zero Single Point</text>
-            <rect x="236" y="74" width="58" height="36" rx="3" fill="#3b312b"/>
+            <rect class="f-esp" x="236" y="74" width="58" height="36" rx="3"/>
             <text x="265" y="96" text-anchor="middle" class="lbl-w">API 1</text>
-            <rect x="304" y="74" width="58" height="36" rx="3" fill="#3b312b"/>
+            <rect class="f-esp" x="304" y="74" width="58" height="36" rx="3"/>
             <text x="333" y="96" text-anchor="middle" class="lbl-w">API 2</text>
-            <rect x="372" y="74" width="58" height="36" rx="3" fill="#3b312b"/>
+            <rect class="f-esp" x="372" y="74" width="58" height="36" rx="3"/>
             <text x="401" y="96" text-anchor="middle" class="lbl-w">API N</text>
 
-            <rect x="236" y="136" width="194" height="42" rx="3" fill="#ece4d6" stroke="#3b312b"/>
+            <rect class="f-sand s-esp" x="236" y="136" width="194" height="42" rx="3"/>
             <text x="333" y="154" text-anchor="middle" class="lbl-b">Postgres 17 + Advisory Lock</text>
             <text x="333" y="170" text-anchor="middle" class="lbl-sm">Tenant RLS + Merkle Ledger</text>
 
-            <rect x="236" y="192" width="92" height="42" rx="3" fill="#fbf7f0" stroke="#9a4a22"/>
+            <rect class="f-card s-esp" x="236" y="192" width="92" height="42" rx="3"/>
             <text x="282" y="211" text-anchor="middle" class="lbl-r">Redis</text>
             <text x="282" y="226" text-anchor="middle" class="lbl-sm">CRL &amp; Limits</text>
 
-            <rect x="338" y="192" width="92" height="42" rx="3" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="338" y="192" width="92" height="42" rx="3"/>
             <text x="384" y="211" text-anchor="middle" class="lbl-b">Cloud KMS</text>
             <text x="384" y="226" text-anchor="middle" class="lbl-sm">AWS/GCP/Vault</text>
           </svg>
@@ -416,7 +261,7 @@
     </section>
 
     <!-- SLIDE 06 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>06 · DATA STRUCTURE DEEP DIVE</span><span>06 / 14</span></div>
       <div class="grid">
         <div>
@@ -430,33 +275,33 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 270" role="img" aria-label="Append-only linked receipt chain and Merkle root">
-            <rect x="16" y="128" width="124" height="96" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <rect class="f-card s-esp" x="16" y="128" width="124" height="96" rx="4" stroke-width="1.5"/>
             <text x="78" y="150" text-anchor="middle" class="lbl-b">Receipt #46</text>
             <text x="78" y="170" text-anchor="middle" class="lbl-sm">Prev: 8a1f...</text>
             <text x="78" y="188" text-anchor="middle" class="lbl-sm">Rule: 1f83...</text>
             <text x="78" y="210" text-anchor="middle" class="lbl-r">Hash: c402...</text>
 
-            <line x1="140" y1="176" x2="168" y2="176" stroke="#9a4a22" stroke-width="2.5"/>
+            <line class="s-esp" x1="140" y1="176" x2="168" y2="176" stroke-width="2.5"/>
 
-            <rect x="168" y="128" width="124" height="96" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <rect class="f-card s-esp" x="168" y="128" width="124" height="96" rx="4" stroke-width="1.5"/>
             <text x="230" y="150" text-anchor="middle" class="lbl-b">Receipt #47</text>
             <text x="230" y="170" text-anchor="middle" class="lbl-r">Prev: c402...</text>
             <text x="230" y="188" text-anchor="middle" class="lbl-sm">Rule: 1f83...</text>
             <text x="230" y="210" text-anchor="middle" class="lbl-r">Hash: 9b7e...</text>
 
-            <line x1="292" y1="176" x2="320" y2="176" stroke="#9a4a22" stroke-width="2.5"/>
+            <line class="s-esp" x1="292" y1="176" x2="320" y2="176" stroke-width="2.5"/>
 
-            <rect x="320" y="128" width="124" height="96" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="2"/>
+            <rect class="f-sand s-rust" x="320" y="128" width="124" height="96" rx="4" stroke-width="2"/>
             <text x="382" y="150" text-anchor="middle" class="lbl-b">Receipt #48</text>
             <text x="382" y="170" text-anchor="middle" class="lbl-r">Prev: 9b7e...</text>
             <text x="382" y="188" text-anchor="middle" class="lbl-sm">Rule: 1f83...</text>
             <text x="382" y="210" text-anchor="middle" class="lbl-r">Hash: f0e1...</text>
 
-            <line x1="78" y1="128" x2="230" y2="68" stroke="#3b312b" stroke-dasharray="3 3"/>
-            <line x1="230" y1="128" x2="230" y2="68" stroke="#3b312b" stroke-dasharray="3 3"/>
-            <line x1="382" y1="128" x2="230" y2="68" stroke="#3b312b" stroke-dasharray="3 3"/>
+            <line class="s-esp" x1="78" y1="128" x2="230" y2="68" stroke-dasharray="3 3"/>
+            <line class="s-esp" x1="230" y1="128" x2="230" y2="68" stroke-dasharray="3 3"/>
+            <line class="s-esp" x1="382" y1="128" x2="230" y2="68" stroke-dasharray="3 3"/>
 
-            <rect x="115" y="18" width="230" height="50" rx="4" fill="#3b312b"/>
+            <rect class="f-esp" x="115" y="18" width="230" height="50" rx="4"/>
             <text x="230" y="40" text-anchor="middle" class="lbl-w">Signed Merkle Root (Height 48)</text>
             <text x="230" y="57" text-anchor="middle" class="lbl-wsub">Co-signed by 3 Independent Witnesses</text>
           </svg>
@@ -467,7 +312,7 @@
     </section>
 
     <!-- SLIDE 07 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>07 · REAL-TIME STREAM VALVE</span><span>07 / 14</span></div>
       <div class="grid">
         <div>
@@ -481,24 +326,24 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 270" role="img" aria-label="Sliding tail-holdback window catching split email across two packets">
-            <rect x="16" y="24" width="180" height="58" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="16" y="24" width="180" height="58" rx="4"/>
             <text x="106" y="46" text-anchor="middle" class="lbl-b">Chunk #4 (Incoming)</text>
             <text x="106" y="66" text-anchor="middle" class="lbl-r">"Email jane.doe@"</text>
 
-            <rect x="264" y="24" width="180" height="58" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="264" y="24" width="180" height="58" rx="4"/>
             <text x="354" y="46" text-anchor="middle" class="lbl-b">Chunk #5 (Incoming)</text>
             <text x="354" y="66" text-anchor="middle" class="lbl-r">"clinic.org OK"</text>
 
-            <line x1="106" y1="82" x2="196" y2="118" stroke="#9a4a22" stroke-width="2"/>
-            <line x1="354" y1="82" x2="264" y2="118" stroke="#9a4a22" stroke-width="2"/>
+            <line class="s-esp" x1="106" y1="82" x2="196" y2="118" stroke-width="2"/>
+            <line class="s-esp" x1="354" y1="82" x2="264" y2="118" stroke-width="2"/>
 
-            <rect x="82" y="118" width="296" height="58" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="2"/>
+            <rect class="f-sand s-rust" x="82" y="118" width="296" height="58" rx="4" stroke-width="2"/>
             <text x="230" y="140" text-anchor="middle" class="lbl-b">Tail-Holdback Inspection Window</text>
             <text x="230" y="160" text-anchor="middle" class="lbl-r">Matches full "jane.doe@clinic.org" across seam</text>
 
-            <line x1="230" y1="176" x2="230" y2="202" stroke="#3b312b" stroke-width="2"/>
+            <line class="s-esp" x1="230" y1="176" x2="230" y2="202" stroke-width="2"/>
 
-            <rect x="52" y="202" width="356" height="48" rx="4" fill="#3b312b"/>
+            <rect class="f-esp" x="52" y="202" width="356" height="48" rx="4"/>
             <text x="230" y="224" text-anchor="middle" class="lbl-w">Emitted Safe Output: "Email [REDACTED_EMAIL] OK"</text>
             <text x="230" y="241" text-anchor="middle" class="lbl-wsub">zero_raw_pii = true · zero_raw_audio = true</text>
           </svg>
@@ -509,7 +354,7 @@
     </section>
 
     <!-- SLIDE 08 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>08 · FOUR-WALL MEMORY ISOLATION</span><span>08 / 14</span></div>
       <div class="grid">
         <div>
@@ -524,28 +369,28 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 270" role="img" aria-label="Four isolated memory chambers diagram">
-            <rect x="20" y="20" width="198" height="104" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <rect class="f-card s-esp" x="20" y="20" width="198" height="104" rx="4" stroke-width="1.5"/>
             <text x="119" y="46" text-anchor="middle" class="lbl-b">1. Personal Preferences</text>
             <text x="119" y="68" text-anchor="middle" class="lbl-sm">Untrusted chat &amp; formatting</text>
             <text x="119" y="96" text-anchor="middle" class="lbl-r">Cannot touch Chambers 3 or 4</text>
 
-            <rect x="242" y="20" width="198" height="104" rx="4" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <rect class="f-card s-esp" x="242" y="20" width="198" height="104" rx="4" stroke-width="1.5"/>
             <text x="341" y="46" text-anchor="middle" class="lbl-b">2. Team Work State</text>
             <text x="341" y="68" text-anchor="middle" class="lbl-sm">Draft proposals &amp; attention budget</text>
             <text x="341" y="96" text-anchor="middle" class="lbl-sm">Human can correct / dismiss / stop</text>
 
-            <rect x="20" y="146" width="198" height="104" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="2"/>
+            <rect class="f-sand s-rust" x="20" y="146" width="198" height="104" rx="4" stroke-width="2"/>
             <text x="119" y="172" text-anchor="middle" class="lbl-b">3. Authoritative Facts</text>
             <text x="119" y="194" text-anchor="middle" class="lbl-r">Read-only sealed SQL results</text>
             <text x="119" y="222" text-anchor="middle" class="lbl-sm">SHA-256 verified before load</text>
 
-            <rect x="242" y="146" width="198" height="104" rx="4" fill="#3b312b"/>
+            <rect class="f-esp" x="242" y="146" width="198" height="104" rx="4"/>
             <text x="341" y="172" text-anchor="middle" class="lbl-w">4. Tamper-Evident Receipts</text>
             <text x="341" y="194" text-anchor="middle" class="lbl-wsub">Append-only signed audit trail</text>
             <text x="341" y="222" text-anchor="middle" class="lbl-wsub">Zero raw PII or audio retained</text>
 
-            <line x1="230" y1="16" x2="230" y2="254" stroke="#9a4a22" stroke-width="2" stroke-dasharray="5 4"/>
-            <line x1="16" y1="135" x2="444" y2="135" stroke="#9a4a22" stroke-width="2" stroke-dasharray="5 4"/>
+            <line class="s-esp" x1="230" y1="16" x2="230" y2="254" stroke-width="2" stroke-dasharray="5 4"/>
+            <line class="s-esp" x1="16" y1="135" x2="444" y2="135" stroke-width="2" stroke-dasharray="5 4"/>
           </svg>
           <div class="diagram-cap">Figure 8 · Strict four-plane memory isolation stops prompt-injection spillover</div>
         </div>
@@ -554,7 +399,7 @@
     </section>
 
     <!-- SLIDE 09 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>09 · SHRINKING PERMISSION PASSES</span><span>09 / 14</span></div>
       <div class="grid">
         <div>
@@ -568,19 +413,19 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 270" role="img" aria-label="Narrowing permission funnel showing monotone delegation attenuation">
-            <polygon points="30,30 430,30 390,82 70,82" fill="#fbf7f0" stroke="#3b312b" stroke-width="1.5"/>
+            <polygon class="f-card s-esp" points="30,30 430,30 390,82 70,82" stroke-width="1.5"/>
             <text x="230" y="54" text-anchor="middle" class="lbl-b">Hop 0 · Human Principal</text>
             <text x="230" y="71" text-anchor="middle" class="lbl-sm">Read + Propose · 20 calls · 15 min</text>
 
-            <polygon points="78,94 382,94 344,146 116,146" fill="#ece4d6" stroke="#3b312b" stroke-width="1.5"/>
+            <polygon class="f-sand s-esp" points="78,94 382,94 344,146 116,146" stroke-width="1.5"/>
             <text x="230" y="118" text-anchor="middle" class="lbl-b">Hop 1 · Planner Assistant</text>
             <text x="230" y="135" text-anchor="middle" class="lbl-sm">Read-Only · 5 calls · 5 min</text>
 
-            <polygon points="124,158 336,158 308,206 152,206" fill="#fbf7f0" stroke="#9a4a22" stroke-width="2"/>
+            <polygon class="f-card s-rust" points="124,158 336,158 308,206 152,206" stroke-width="2"/>
             <text x="230" y="180" text-anchor="middle" class="lbl-b">Hop 2 · Specialist Helper</text>
             <text x="230" y="196" text-anchor="middle" class="lbl-r">1 Concept Only · 2 calls · 60 sec</text>
 
-            <rect x="86" y="220" width="288" height="36" rx="4" fill="#9a4a22"/>
+            <rect class="f-esp" x="86" y="220" width="288" height="36" rx="4"/>
             <text x="230" y="242" text-anchor="middle" class="lbl-w">Any Widening Attempt → 403 BLOCKED</text>
           </svg>
           <div class="diagram-cap">Figure 9 · Monotone attenuation funnel enforced by Ed25519 signature chains</div>
@@ -590,7 +435,7 @@
     </section>
 
     <!-- SLIDE 10 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>10 · SOFTWARE DESIGN PATTERNS</span><span>10 / 14</span></div>
       <div class="grid">
         <div>
@@ -605,32 +450,32 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 270" role="img" aria-label="Six software design patterns grid">
-            <rect x="14" y="16" width="208" height="72" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="14" y="16" width="208" height="72" rx="4"/>
             <text x="26" y="38" class="lbl-r">1. STRATEGY PATTERN</text>
             <text x="26" y="56" class="lbl-b">5-Dialect SQL Compiler</text>
             <text x="26" y="74" class="lbl-sm">PG · Snowflake · BQ · DuckDB · SQLite</text>
 
-            <rect x="238" y="16" width="208" height="72" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="238" y="16" width="208" height="72" rx="4"/>
             <text x="250" y="38" class="lbl-r">2. REPOSITORY ADAPTER</text>
             <text x="250" y="56" class="lbl-b">Dual Storage &amp; Cache</text>
             <text x="250" y="74" class="lbl-sm">Edge SQLite ↔ Cloud Postgres + Redis</text>
 
-            <rect x="14" y="100" width="208" height="72" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="14" y="100" width="208" height="72" rx="4"/>
             <text x="26" y="122" class="lbl-r">3. CHAIN OF RESPONSIBILITY</text>
             <text x="26" y="140" class="lbl-b">Live Stream Guard</text>
             <text x="26" y="158" class="lbl-sm">Revoke → Budget → Bounds → Mask</text>
 
-            <rect x="238" y="100" width="208" height="72" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="238" y="100" width="208" height="72" rx="4"/>
             <text x="250" y="122" class="lbl-r">4. PLUGIN REGISTRY</text>
             <text x="250" y="140" class="lbl-b">Python entry_points</text>
             <text x="250" y="158" class="lbl-sm">Custom KMS, storage &amp; packs</text>
 
-            <rect x="14" y="184" width="208" height="72" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="1.5"/>
+            <rect class="f-sand s-rust" x="14" y="184" width="208" height="72" rx="4" stroke-width="1.5"/>
             <text x="26" y="206" class="lbl-r">5. CIRCUIT BREAKER</text>
             <text x="26" y="224" class="lbl-b">Graceful SIGTERM Drain</text>
             <text x="26" y="242" class="lbl-sm">Flushes partial signed receipts on stop</text>
 
-            <rect x="238" y="184" width="208" height="72" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="1.5"/>
+            <rect class="f-sand s-esp" x="238" y="184" width="208" height="72" rx="4" stroke-width="1.5"/>
             <text x="250" y="206" class="lbl-r">6. DUAL-KEY ROLLOVER</text>
             <text x="250" y="224" class="lbl-b">Zero-Downtime JWKS</text>
             <text x="250" y="242" class="lbl-sm">Publishes v1 + v2 during key rotation</text>
@@ -642,7 +487,7 @@
     </section>
 
     <!-- SLIDE 11 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>11 · THREE-WITNESS ANTI-CHEATING MESH</span><span>11 / 14</span></div>
       <div class="grid">
         <div>
@@ -655,23 +500,23 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 270" role="img" aria-label="Three-witness quorum triangle catching 5 tampering attacks">
-            <line x1="230" y1="62" x2="100" y2="188" stroke="#3b312b" stroke-width="2"/>
-            <line x1="230" y1="62" x2="360" y2="188" stroke="#9a4a22" stroke-width="2" stroke-dasharray="5 3"/>
-            <line x1="100" y1="188" x2="360" y2="188" stroke="#9a4a22" stroke-width="2" stroke-dasharray="5 3"/>
+            <line class="s-esp" x1="230" y1="62" x2="100" y2="188" stroke-width="2"/>
+            <line class="s-esp" x1="230" y1="62" x2="360" y2="188" stroke-width="2" stroke-dasharray="5 3"/>
+            <line class="s-esp" x1="100" y1="188" x2="360" y2="188" stroke-width="2" stroke-dasharray="5 3"/>
 
-            <circle cx="230" cy="62" r="38" fill="#fbf7f0" stroke="#3b312b" stroke-width="2"/>
+            <circle class="f-card s-esp" cx="230" cy="62" r="38" stroke-width="2"/>
             <text x="230" y="58" text-anchor="middle" class="lbl-b">Witness A</text>
             <text x="230" y="74" text-anchor="middle" class="lbl-sm">Root: f0e1</text>
 
-            <circle cx="100" cy="188" r="38" fill="#fbf7f0" stroke="#3b312b" stroke-width="2"/>
+            <circle class="f-card s-esp" cx="100" cy="188" r="38" stroke-width="2"/>
             <text x="100" y="184" text-anchor="middle" class="lbl-b">Witness B</text>
             <text x="100" y="200" text-anchor="middle" class="lbl-sm">Root: f0e1</text>
 
-            <circle cx="360" cy="188" r="38" fill="#9a4a22"/>
+            <circle class="f-rust" cx="360" cy="188" r="38"/>
             <text x="360" y="184" text-anchor="middle" class="lbl-w">Node C</text>
             <text x="360" y="200" text-anchor="middle" class="lbl-wsub">FORK! 409</text>
 
-            <rect x="135" y="122" width="190" height="34" rx="4" fill="#ece4d6" stroke="#3b312b"/>
+            <rect class="f-sand s-esp" x="135" y="122" width="190" height="34" rx="4"/>
             <text x="230" y="143" text-anchor="middle" class="lbl-b">5 / 5 Tamper Tests Caught</text>
           </svg>
           <div class="diagram-cap">Figure 11 · Witness quorum detects split-view &amp; quarantines rogue peer</div>
@@ -681,7 +526,7 @@
     </section>
 
     <!-- SLIDE 12 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>12 · COUNTERFACTUAL REPLAY SANDBOX</span><span>12 / 14</span></div>
       <div class="grid">
         <div>
@@ -697,16 +542,16 @@
           <svg viewBox="0 0 460 265" role="img" aria-label="Counterfactual replay stacked impact chart across 120 traces">
             <text x="20" y="30" class="lbl-b">120 Historical Traces Replayed in Isolated Sandbox</text>
 
-            <rect x="20" y="54" width="320" height="36" rx="3" fill="#3b312b"/>
+            <rect class="f-esp" x="20" y="54" width="320" height="36" rx="3"/>
             <text x="180" y="77" text-anchor="middle" class="lbl-w">94 Unchanged (78%)</text>
 
-            <rect x="20" y="106" width="96" height="36" rx="3" fill="#e8cdb8" stroke="#3b312b"/>
+            <rect class="f-wash s-esp" x="20" y="106" width="96" height="36" rx="3"/>
             <text x="126" y="129" class="lbl-b">22 Safely Tightened (18%)</text>
 
-            <rect x="20" y="158" width="28" height="36" rx="3" fill="#9a4a22"/>
+            <rect class="f-rust" x="20" y="158" width="28" height="36" rx="3"/>
             <text x="58" y="181" class="lbl-r">4 Breaking Regressions Caught Before Deploy (4%)</text>
 
-            <rect x="20" y="212" width="420" height="38" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="20" y="212" width="420" height="38" rx="4"/>
             <text x="230" y="235" text-anchor="middle" class="lbl-b">non_mutating = true · Signed Impact Report Saved to Ledger</text>
           </svg>
           <div class="diagram-cap">Figure 12 · Blast-radius classification before shipping any policy edit</div>
@@ -716,7 +561,7 @@
     </section>
 
     <!-- SLIDE 13 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>13 · ZERO-DOWNTIME KEY ROTATION &amp; TENANCY</span><span>13 / 14</span></div>
       <div class="grid">
         <div>
@@ -730,23 +575,23 @@
         <div class="diagram-box">
           <svg viewBox="0 0 460 265" role="img" aria-label="Zero-downtime JWKS key rotation timeline">
             <text x="20" y="28" class="lbl-b">Zero-Downtime Key Rotation Window (JWKS)</text>
-            <line x1="24" y1="150" x2="436" y2="150" stroke="#3b312b" stroke-width="2"/>
+            <line class="s-esp" x1="24" y1="150" x2="436" y2="150" stroke-width="2"/>
 
-            <rect x="24" y="54" width="220" height="34" rx="3" fill="#3b312b"/>
+            <rect class="f-esp" x="24" y="54" width="220" height="34" rx="3"/>
             <text x="134" y="75" text-anchor="middle" class="lbl-w">Key v1 (Active → Verify-Only)</text>
 
-            <rect x="164" y="98" width="272" height="34" rx="3" fill="#9a4a22"/>
+            <rect class="f-rust" x="164" y="98" width="272" height="34" rx="3"/>
             <text x="300" y="119" text-anchor="middle" class="lbl-w">Key v2 (New Active Signer)</text>
 
-            <rect x="164" y="44" width="80" height="100" fill="none" stroke="#9a4a22" stroke-width="2" stroke-dasharray="4 3"/>
+            <rect class="s-esp" x="164" y="44" width="80" height="100" fill="none" stroke-width="2" stroke-dasharray="4 3"/>
             <text x="204" y="170" text-anchor="middle" class="lbl-r">Overlap Window</text>
             <text x="204" y="186" text-anchor="middle" class="lbl-sm">Both keys valid</text>
 
-            <rect x="24" y="204" width="196" height="44" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="24" y="204" width="196" height="44" rx="4"/>
             <text x="122" y="224" text-anchor="middle" class="lbl-b">Tenant A (org-us)</text>
             <text x="122" y="240" text-anchor="middle" class="lbl-sm">RLS Isolated Rows</text>
 
-            <rect x="240" y="204" width="196" height="44" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="240" y="204" width="196" height="44" rx="4"/>
             <text x="338" y="224" text-anchor="middle" class="lbl-b">Tenant B (org-eu)</text>
             <text x="338" y="240" text-anchor="middle" class="lbl-sm">RLS Isolated Rows</text>
           </svg>
@@ -757,7 +602,7 @@
     </section>
 
     <!-- SLIDE 14 -->
-    <section class="slide">
+    <section class="slide" data-hk-scope>
       <div class="kicker"><span>14 · REPO ORGANIZATION &amp; AGENT-READY MAP</span><span>14 / 14</span></div>
       <div class="grid">
         <div>
@@ -771,30 +616,30 @@
         </div>
         <div class="diagram-box">
           <svg viewBox="0 0 460 270" role="img" aria-label="Agent-ready repository structure blueprint">
-            <rect x="16" y="16" width="428" height="42" rx="4" fill="#3b312b"/>
+            <rect class="f-esp" x="16" y="16" width="428" height="42" rx="4"/>
             <text x="230" y="41" text-anchor="middle" class="lbl-w">AGENTS.md · CLAUDE.md · llms.txt · ARCHITECTURE.md</text>
 
-            <rect x="16" y="72" width="134" height="84" rx="4" fill="#ece4d6" stroke="#9a4a22" stroke-width="1.5"/>
+            <rect class="f-sand s-rust" x="16" y="72" width="134" height="84" rx="4" stroke-width="1.5"/>
             <text x="83" y="96" text-anchor="middle" class="lbl-b">okf/ &amp; ossie/</text>
             <text x="83" y="116" text-anchor="middle" class="lbl-sm">Sealed Rules &amp;</text>
             <text x="83" y="132" text-anchor="middle" class="lbl-sm">Metric Blueprints</text>
 
-            <rect x="163" y="72" width="134" height="84" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="163" y="72" width="134" height="84" rx="4"/>
             <text x="230" y="96" text-anchor="middle" class="lbl-b">src/routers/ (8)</text>
             <text x="230" y="116" text-anchor="middle" class="lbl-sm">75 OpenAPI 3.1</text>
             <text x="230" y="132" text-anchor="middle" class="lbl-sm">Modular Endpoints</text>
 
-            <rect x="310" y="72" width="134" height="84" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="310" y="72" width="134" height="84" rx="4"/>
             <text x="377" y="96" text-anchor="middle" class="lbl-b">web/ &amp; sdk/</text>
             <text x="377" y="116" text-anchor="middle" class="lbl-sm">Signal-Desk UI &amp;</text>
             <text x="377" y="132" text-anchor="middle" class="lbl-sm">@trustplane/sdk</text>
 
-            <rect x="16" y="170" width="206" height="82" rx="4" fill="#fbf7f0" stroke="#3b312b"/>
+            <rect class="f-card s-esp" x="16" y="170" width="206" height="82" rx="4"/>
             <text x="119" y="196" text-anchor="middle" class="lbl-b">deploy/ &amp; examples/</text>
             <text x="119" y="216" text-anchor="middle" class="lbl-sm">Helm HA · Docker Compose</text>
             <text x="119" y="234" text-anchor="middle" class="lbl-sm">3 Vertical 5-Min Starters</text>
 
-            <rect x="238" y="170" width="206" height="82" rx="4" fill="#ece4d6" stroke="#3b312b"/>
+            <rect class="f-sand s-esp" x="238" y="170" width="206" height="82" rx="4"/>
             <text x="341" y="196" text-anchor="middle" class="lbl-b">docs/ &amp; tests/ (700+)</text>
             <text x="341" y="216" text-anchor="middle" class="lbl-sm">Live SPA · Whitepaper · 3 Decks</text>
             <text x="341" y="234" text-anchor="middle" class="lbl-r">CI Drift &amp; Parity Gates</text>

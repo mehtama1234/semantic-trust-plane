@@ -702,37 +702,27 @@ def main(argv: list[str] | None = None) -> int:
             "repos": repo_reports,
         }
         if args.html_out is not None:
-            rows_html = []
+            from .proof_report_html import render_workspace_proof_report
+
+            report_rows = []
             for rr in repo_reports:
                 pack_label = rr["pack_mode"]
                 if pack_label == "centralized_fixture":
                     pack_label = f"centralized ({rr['host_repo']})"
                 for c in rr["concepts_detail"]:
-                    st_color = "#22c55e" if c["verified"] else "#ef4444"
-                    st_txt = "VERIFIED" if c["verified"] else "DRIFT_BLOCKED"
-                    sha_short = (c.get("actual_sha256") or c.get("expected_sha256") or "")[:16]
-                    rows_html.append(
-                        f"<tr><td><strong>{html.escape(str(rr['repo']))}</strong></td>"
-                        f"<td><code>{html.escape(str(pack_label))}</code></td>"
-                        f"<td><code>{html.escape(str(c['concept_id']))}</code></td>"
-                        f"<td><code>{html.escape(str(c.get('epistemic_class', 'measured')))}</code></td>"
-                        f"<td><code>{html.escape(str(c['ossie_model']))}</code></td>"
-                        f"<td><code>{html.escape(sha_short)}…</code></td>"
-                        f"<td style='color:{st_color};font-weight:700'>{st_txt}</td></tr>"
+                    report_rows.append(
+                        {
+                            "repo": rr["repo"],
+                            "pack": pack_label,
+                            "concept": c["concept_id"],
+                            "epistemic": c.get("epistemic_class", "measured"),
+                            "model": c["ossie_model"],
+                            "sha": (c.get("actual_sha256") or c.get("expected_sha256") or "")[:16],
+                            "verified": bool(c["verified"]),
+                        }
                     )
-            html_doc = (
-                "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-                f"<title>Workspace OKF ↔ Apache Ossie Proof Report (v{html.escape(str(obs['mesh_version']))})</title>"
-                "<style>body{font-family:system-ui,sans-serif;background:#0a0e14;color:#e6edf5;max-width:1180px;margin:2rem auto;padding:0 1rem;}"
-                "table{width:100%;border-collapse:collapse;margin-top:1rem;font-size:13px;}"
-                "th,td{padding:10px 12px;border-bottom:1px solid #243247;text-align:left;}"
-                "th{color:#38bdf8;font-family:ui-monospace,monospace;text-transform:uppercase;font-size:11px;}"
-                "code{font-family:ui-monospace,monospace;color:#c9d5e3;}</style></head><body>"
-                f"<h1>Workspace Zero-Drift Proof Report (v{html.escape(str(obs['mesh_version']))})</h1>"
-                f"<p><strong>{len(repo_reports)} Repositories Audited</strong> · "
-                f"<strong style='color:#22c55e'>{total_verified}/{total_concepts} OKF ↔ Apache Ossie SHA-256 Attestations Verified</strong></p>"
-                f"<table><thead><tr><th>Repository</th><th>Pack Mode</th><th>OKF Concept</th><th>Epistemic</th><th>Apache Ossie Model</th><th>SHA-256</th><th>Status</th></tr></thead>"
-                f"<tbody>{''.join(rows_html)}</tbody></table></body></html>"
+            html_doc = render_workspace_proof_report(
+                str(obs["mesh_version"]), len(repo_reports), total_verified, total_concepts, report_rows
             )
             args.html_out.parent.mkdir(parents=True, exist_ok=True)
             args.html_out.write_text(html_doc, encoding="utf-8")
