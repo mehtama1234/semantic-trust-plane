@@ -33,7 +33,7 @@ semantic-trust-plane/
 │   ├── plugins.py              # Python entry_points plugin registry
 │   └── runtime_ops.py          # /healthz, /readyz, /metrics, `trustplane doctor --mode=prod`
 ├── sdk/typescript/             # Typed TypeScript SDK (@trustplane/sdk)
-├── web/                        # Vite + React SPA mounting @mehtama1234/signal-desk-ui/governance
+├── web/                        # Vite + React SPA mounting house-ui/governance
 ├── deploy/                     # docker-compose.ha.yml & Kubernetes Helm Chart (HPA, PDB, NetworkPolicy)
 ├── examples/                   # 3 runnable 5-minute vertical starters (Finance, Clinical, Robotics)
 ├── docs/                       # Live GitHub Pages SPA + standalone HTML/PDF Whitepaper & 3 Slide Decks + openapi.json
@@ -61,8 +61,8 @@ $env:PYTHONPATH = "src"; python -m semantic_trust_plane.cli doctor --mode=prod
 
 # 5. Rebuild web/ SPA and sync to GitHub Pages docs/
 Set-Location web
-$env:NODE_PATH = "..\signal-desk-ui\node_modules"
-& "..\signal-desk-ui\node_modules\.bin\vite.cmd" build
+$env:NODE_PATH = "..\house-ui\node_modules"
+& "..\house-ui\node_modules\.bin\vite.cmd" build
 Copy-Item -Force dist\index.html ..\docs\index.html
 Copy-Item -Recurse -Force dist\assets ..\docs\assets
 ```
@@ -76,7 +76,7 @@ Copy-Item -Recurse -Force dist\assets ..\docs\assets
 3. **Zero Raw PII / Raw Audio in Receipts:** `StreamingReceiptCheckpoint` and ledger entries must keep `zero_raw_pii=True` and `zero_raw_audio=True`.
 4. **Monotone Delegation Only:** Sub-agent tokens in `delegation.py` may only narrow scope, boundary rank, call budget, or TTL — never widen.
 5. **OpenAPI & Docs Parity:** `docs/openapi.json` is frozen and tested by `tests/test_v8_ops_sdk_concurrency.py`. `docs/index.html` must retain the `SEMANTIC TRUST PLANE` metadata string.
-6. **Frontend Design System Rules (when editing `web/` or `signal-desk-ui`):** Warm archival paper (`#f3ede2` / `#fbf7f0`), deep ink (`#2b2622`), rust accent (`#9a4a22`), **zero green hex/rgb values**, **zero inline `style=` attributes**, `0 axe-core violations`.
+6. **Frontend Design System Rules (when editing `web/` or `house-ui`):** Warm archival paper (`#f3ede2` / `#fbf7f0`), deep ink (`#2b2622`), rust accent (`#9a4a22`), **zero green hex/rgb values**, **zero inline `style=` attributes**, `0 axe-core violations`.
 
 ---
 

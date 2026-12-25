@@ -18,7 +18,7 @@ import {
   type TrustPlaneProductAdapter,
   type TrustPlaneReplayParams,
   type TrustPlaneTenantId,
-} from "@mehtama1234/signal-desk-ui/governance";
+} from "house-ui/governance";
 import {
   TrustPlaneClient,
   type ComplianceCertificationBundle,

@@ -17,7 +17,7 @@
 - [Enterprise Buyer & Pilot Guide (Markdown)](./docs/ENTERPRISE_BUYER_GUIDE.md)
 
 ## Live Interactive Studio & Machine Contracts
-- [Live Signal-Desk Product Studio](https://mehtama1234.github.io/semantic-trust-plane/)
+- [Live House-Desk Product Studio](https://mehtama1234.github.io/semantic-trust-plane/)
 - [OpenAPI 3.1 Schema (75 paths)](./docs/openapi.json)
 - [TypeScript SDK](./sdk/typescript/)
 - [Kubernetes Helm Chart & HA Compose](./deploy/)

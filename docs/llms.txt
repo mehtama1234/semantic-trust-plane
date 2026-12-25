@@ -3,7 +3,7 @@
 > Cryptographically verifiable enterprise knowledge & semantic control plane.
 
 ## Live Interactive & Distributable Pages
-- Live Signal-Desk Studio: https://mehtama1234.github.io/semantic-trust-plane/
+- Live House-Desk Studio: https://mehtama1234.github.io/semantic-trust-plane/
 - 10-Chapter Plain-Language Whitepaper (HTML/PDF): https://mehtama1234.github.io/semantic-trust-plane/whitepaper.html
 - 14-Slide Architecture & System Design Deck (HTML/PDF): https://mehtama1234.github.io/semantic-trust-plane/architecture-deck.html
 - 12-Slide Investor Pitch Deck (HTML/PDF): https://mehtama1234.github.io/semantic-trust-plane/investor-deck.html

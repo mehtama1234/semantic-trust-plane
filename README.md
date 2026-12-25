@@ -13,7 +13,7 @@
 
 | Resource | What It Is | Direct Link |
 | :--- | :--- | :--- |
-| **Live Product Studio** | 12-page interactive Signal-Desk workbench (Walkthrough + Worktools) | [Open Live Studio](https://mehtama1234.github.io/semantic-trust-plane/) |
+| **Live Product Studio** | 12-page interactive House-Desk workbench (Walkthrough + Worktools) | [Open Live Studio](https://mehtama1234.github.io/semantic-trust-plane/) |
 | **10-Chapter Whitepaper (2026–2031)** | Plain-English field guide: problem, SOTA, 6 fields, 3–5 yr outlook & commercial model | [Read / Print PDF](https://mehtama1234.github.io/semantic-trust-plane/whitepaper.html) · [Markdown](./docs/FIELD_GUIDE_2026_2031.md) |
 | **14-Slide Architecture & System Design Deck** | End-to-end architecture, system design decisions, data structures & patterns with custom diagrams | [Open / Print PDF](https://mehtama1234.github.io/semantic-trust-plane/architecture-deck.html) · [ARCHITECTURE.md](./ARCHITECTURE.md) |
 | **12-Slide Investor Pitch Deck** | Problem, Why Now, SOTA vs. Us, 6 Verticals, Business Model & 3–5 Year Vision | [Open / Print PDF](https://mehtama1234.github.io/semantic-trust-plane/investor-deck.html) |
@@ -38,7 +38,7 @@
 pip install semantic-trust-plane==8.0.0
 trustplane doctor --mode=prod
 uvicorn semantic_trust_plane.server:app --port 8000
-# Open http://127.0.0.1:8000/app for the live Signal-Desk Studio
+# Open http://127.0.0.1:8000/app for the live House-Desk Studio
 ```
 
 ### 5-Minute Runnable Vertical Starters
@@ -56,7 +56,7 @@ uvicorn semantic_trust_plane.server:app --port 8000
 ├── okf/ & ossie/                      # Sealed business rules & executable metric models
 ├── src/semantic_trust_plane/          # Core v8.0.0 engine + 8 modular FastAPI routers
 ├── sdk/typescript/                    # Typed TypeScript SDK (@trustplane/sdk)
-├── web/                               # Signal-Desk React SPA (built into docs/)
+├── web/                               # House-Desk React SPA (built into docs/)
 ├── deploy/                            # docker-compose.ha.yml & Kubernetes Helm Chart
 ├── examples/                          # 3 runnable 5-minute vertical starters
 ├── docs/                              # Live GitHub Pages SPA, Whitepaper, 3 Decks & openapi.json

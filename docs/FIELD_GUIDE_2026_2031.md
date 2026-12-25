@@ -80,7 +80,7 @@ Organizations currently try four partial approaches. Each solves one narrow slic
 
 Enterprises already spend heavily on AI models, cloud warehouses, and compliance teams, yet most AI projects stall at the Security/Legal/Finance sign-off gate. Removing that bottleneck creates four clear commercial lines:
 
-1. **Open-Core Community Edition (Free, Apache-2.0):** Single-node control plane, OKF + Ossie compiler, local receipt ledger, Python & TypeScript SDKs, CLI, MCP server, and Signal-Desk Studio. Drives zero-friction developer adoption.
+1. **Open-Core Community Edition (Free, Apache-2.0):** Single-node control plane, OKF + Ossie compiler, local receipt ledger, Python & TypeScript SDKs, CLI, MCP server, and House-Desk Studio. Drives zero-friction developer adoption.
 2. **Enterprise Production Platform (Annual Subscription):** Multi-tenant Postgres HA ledger, Redis distributed rate limits & revocation gossip, AWS/GCP/Vault KMS key rotation, SSO/RBAC, 5 live compliance packs (EU AI Act, SOC 2, HIPAA, FDA 21 CFR 11, ISO 42001), and 24/7 SLA.
 3. **Federated Witness & B2B Proof Network (Usage / Seat Tier):** Managed independent witness nodes and cross-company proof verification for banks, insurers, and healthcare networks.
 4. **Regulated Vertical Packs:** Ready-to-run rulebooks and safety envelopes for Finance, Clinical, Voice Contact Centers, and Industrial Robotics.
