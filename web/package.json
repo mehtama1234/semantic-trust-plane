@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@mehtama1234/signal-desk-ui": "file:../../signal-desk-ui",
+    "house-ui": "file:../../house-ui",
     "@trustplane/sdk": "file:../sdk/typescript",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

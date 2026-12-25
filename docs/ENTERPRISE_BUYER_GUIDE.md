@@ -8,7 +8,7 @@
 | **Streaming Guard (Text, Tool, Voice, Robotics)** | Included | Included | Included |
 | **Local SQLite WAL Merkle Receipt Ledger** | Included | Included | Included |
 | **Python & TypeScript SDKs, CLI, MCP Server** | Included | Included | Included |
-| **Signal-Desk Visual Studio (`/app`)** | Included | Included + Custom Branding | Included |
+| **House-Desk Visual Studio (`/app`)** | Included | Included + Custom Branding | Included |
 | **Multi-Tenant Postgres HA + Redis CRL Gossip** | Self-hosted | Managed / Supported HA Helm Chart | Multi-region HA |
 | **AWS KMS / GCP KMS / HashiCorp Vault Rotation** | Plug-in interface | Supported Enterprise KMS & HSM | Managed Witness HSM |
 | **5 Live Regulatory Packs (EU AI Act, SOC 2, HIPAA, FDA 21 CFR 11, ISO 42001)** | Core verifier | Full Live Matrix + Offline Auditor Dossiers | Cross-Org Attestation |
@@ -32,4 +32,4 @@
 - **Does Semantic Trust Plane send our raw customer data to an external cloud?** No. It runs 100% inside your VPC, on-premise cluster, or air-gapped enclave. B2B proof exchange shares only cryptographic digests and verified compliance claims — zero raw rows.
 - **What happens if a rule file and a SQL model disagree by even 1 character?** Execution fails closed with HTTP `409 Conflict` before any database query runs.
 - **How do external auditors verify records without creating an account?** Every compliance export is a self-contained, zero-CDN bundle verifiable offline via `verify_compliance_bundle()` or the built-in Offline Auditor Verifier.
-- **How do we connect the frontend to our own server?** Launch `uvicorn semantic_trust_plane.server:app --port 8000` and open `/app`, or click **Live / Sandbox → Connect Server** in the hosted Signal-Desk UI.
+- **How do we connect the frontend to our own server?** Launch `uvicorn semantic_trust_plane.server:app --port 8000` and open `/app`, or click **Live / Sandbox → Connect Server** in the hosted House-Desk UI.

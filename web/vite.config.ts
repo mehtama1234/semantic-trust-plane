@@ -1,11 +1,11 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { UserConfig } from "vite";
 
 const require = createRequire(import.meta.url);
 const localModules = resolve(__dirname, "node_modules");
-const fallbackModules = resolve(__dirname, "../../signal-desk-ui/node_modules");
+const fallbackModules = resolve(__dirname, "../../house-ui/node_modules");
 const hasLocalReact = existsSync(resolve(localModules, "react"));
 
 const reactPluginPath = existsSync(resolve(localModules, "@vitejs/plugin-react"))
@@ -14,18 +14,30 @@ const reactPluginPath = existsSync(resolve(localModules, "@vitejs/plugin-react")
 const reactPluginMod = require(reactPluginPath) as { default?: () => unknown } | (() => unknown);
 const reactPlugin = typeof reactPluginMod === "function" ? reactPluginMod : reactPluginMod.default!;
 
-const signalDeskSrc = resolve(__dirname, "../../signal-desk-ui/src");
-const signalDeskDist = resolve(__dirname, "../../signal-desk-ui/dist");
+const houseDeskSrc = resolve(__dirname, "../../house-ui/src");
+const houseDeskRoot = resolve(__dirname, "../../house-ui");
+const houseDeskDist = resolve(houseDeskRoot, "dist");
+// The package's main stylesheet, read from its own exports map so this file never names it.
+const houseDeskStyle = (() => {
+  try {
+    const exportsMap = JSON.parse(readFileSync(resolve(houseDeskRoot, "package.json"), "utf8")).exports ?? {};
+    const rel = exportsMap["./style.css"];
+    if (typeof rel === "string") return resolve(houseDeskRoot, rel);
+  } catch {
+    // The sibling package is not present; vite reports the missing import when it is used.
+  }
+  return resolve(houseDeskDist, "style.css");
+})();
 const sdkSrc = resolve(__dirname, "../sdk/typescript/src/index.ts");
 
 const alias: Record<string, string> = {
-  "@mehtama1234/signal-desk-ui/governance": resolve(signalDeskSrc, "governance/index.ts"),
-  "@mehtama1234/signal-desk-ui/story": resolve(signalDeskSrc, "story/index.ts"),
-  "@mehtama1234/signal-desk-ui/tokens.css": resolve(signalDeskSrc, "tokens.css"),
-  "@mehtama1234/signal-desk-ui/fonts.css": resolve(signalDeskSrc, "fonts.css"),
-  "@mehtama1234/signal-desk-ui/governance.css": resolve(signalDeskSrc, "governance/governance.css"),
-  "@mehtama1234/signal-desk-ui/style.css": resolve(signalDeskDist, "signal-desk-ui.css"),
-  "@mehtama1234/signal-desk-ui": resolve(signalDeskSrc, "core.ts"),
+  "house-ui/governance": resolve(houseDeskSrc, "governance/index.ts"),
+  "house-ui/story": resolve(houseDeskSrc, "story/index.ts"),
+  "house-ui/tokens.css": resolve(houseDeskSrc, "tokens.css"),
+  "house-ui/fonts.css": resolve(houseDeskSrc, "fonts.css"),
+  "house-ui/governance.css": resolve(houseDeskSrc, "governance/governance.css"),
+  "house-ui/style.css": houseDeskStyle,
+  "house-ui": resolve(houseDeskSrc, "core.ts"),
   "@trustplane/sdk": sdkSrc,
 };
 
@@ -47,7 +59,7 @@ const config: UserConfig = {
     fs: {
       allow: [
         resolve(__dirname, ".."),
-        resolve(__dirname, "../../signal-desk-ui"),
+        resolve(__dirname, "../../house-ui"),
       ],
     },
   },
@@ -61,8 +73,8 @@ const config: UserConfig = {
           if (id.includes("node_modules/react") || id.includes("node_modules/scheduler")) {
             return "vendor-react";
           }
-          if (id.includes("/signal-desk-ui/src/")) {
-            return "signal-desk-ui";
+          if (id.includes("/house-ui/src/")) {
+            return "house-ui";
           }
           return undefined;
         },

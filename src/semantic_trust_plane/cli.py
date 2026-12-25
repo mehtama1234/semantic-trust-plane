@@ -294,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     diff_p.add_argument("baseline", type=Path)
     diff_p.add_argument("candidate", type=Path)
 
-    srv = sub.add_parser("serve", help="Run FastAPI control plane & Signal-Desk UI")
+    srv = sub.add_parser("serve", help="Run FastAPI control plane & House-Desk UI")
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=8090)
 

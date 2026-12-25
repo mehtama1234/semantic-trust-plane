@@ -1,6 +1,6 @@
-@import "@mehtama1234/signal-desk-ui/fonts.css";
-@import "@mehtama1234/signal-desk-ui/tokens.css";
-@import "@mehtama1234/signal-desk-ui/governance.css";
+@import "house-ui/fonts.css";
+@import "house-ui/tokens.css";
+@import "house-ui/governance.css";
 
 /* Base page reset using ink-and-paper tokens (zero green anywhere) */
 html,

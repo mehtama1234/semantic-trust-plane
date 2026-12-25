@@ -16,20 +16,20 @@
     "types": ["node"],
     "typeRoots": [
       "./node_modules/@types",
-      "../../signal-desk-ui/node_modules/@types"
+      "../../house-ui/node_modules/@types"
     ],
     "baseUrl": ".",
     "paths": {
-      "@mehtama1234/signal-desk-ui": ["../../signal-desk-ui/src/core.ts"],
-      "@mehtama1234/signal-desk-ui/governance": ["../../signal-desk-ui/src/governance/index.ts"],
-      "@mehtama1234/signal-desk-ui/story": ["../../signal-desk-ui/src/story/index.ts"],
-      "@mehtama1234/signal-desk-ui/*": ["../../signal-desk-ui/src/*"],
+      "house-ui": ["../../house-ui/src/core.ts"],
+      "house-ui/governance": ["../../house-ui/src/governance/index.ts"],
+      "house-ui/story": ["../../house-ui/src/story/index.ts"],
+      "house-ui/*": ["../../house-ui/src/*"],
       "@trustplane/sdk": ["../sdk/typescript/src/index.ts"],
-      "react": ["../../signal-desk-ui/node_modules/@types/react/index.d.ts"],
-      "react/jsx-runtime": ["../../signal-desk-ui/node_modules/@types/react/jsx-runtime.d.ts"],
-      "react-dom": ["../../signal-desk-ui/node_modules/@types/react-dom/index.d.ts"],
-      "react-dom/client": ["../../signal-desk-ui/node_modules/@types/react-dom/client.d.ts"],
-      "vite": ["../../signal-desk-ui/node_modules/vite/dist/node/index.d.ts"]
+      "react": ["../../house-ui/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../../house-ui/node_modules/@types/react/jsx-runtime.d.ts"],
+      "react-dom": ["../../house-ui/node_modules/@types/react-dom/index.d.ts"],
+      "react-dom/client": ["../../house-ui/node_modules/@types/react-dom/client.d.ts"],
+      "vite": ["../../house-ui/node_modules/vite/dist/node/index.d.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"]
